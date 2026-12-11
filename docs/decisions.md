@@ -222,3 +222,27 @@ The architect added a `prepare` hook, run first on every token check, to carry 4
 held-token save. Errors stay the clients' own. `TOKEN_MARGIN` moved to `token_http`,
 and `gmail.TOKEN_MARGIN` and `outlook.TOKEN_MARGIN` name that object.
 `token_http.py` was listed as a critical module.
+
+## Phase 4n provider registration (2026-11-23)
+
+The owner chose the recommended option in each of the architect's four multiple-choice
+questions:
+
+- **Registry.** Each provider's client type, sync, plain errors, alerts and catch-up
+  key live in one `Provider` entry in the new `mailroom/providers.py`, and `PROVIDERS`
+  lists them in poll order. The other choices were a table inside `service.py`, or a
+  method on each client class.
+- **Lookup.** The service finds a client's entry by its type through `provider_for`,
+  and `run_round` keeps its signature. An unregistered client raises `UnknownProvider`.
+  The other choice was passing `(entry, client)` pairs into `run_round`.
+- **Login.** One private `cli._login_command` holds the secret prompt, browser opening
+  and error reporting, and `gmail-login` and `outlook-login` stay as two commands with
+  their own text. The other choice was one `login PROVIDER ACCOUNT` command.
+- **Size.** Service, CLI, settings and sender auth are done in one phase. The other
+  choice was splitting the service registry from the three smaller copies.
+
+The architect kept `service.SyncResult` and `service.alerts`, because tests import or
+patch them, and has each entry read its sync module's function when it runs, so a
+patched sync is used. Sender auth shares only `domain_passes`, the DMARC-or-SPF-and-DKIM
+predicate; each provider keeps its own header selection, run before the predicate.
+`providers.py` was listed as a critical module.

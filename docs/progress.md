@@ -335,3 +335,12 @@ One entry per phase, written by the coder, in the form `docs/phase-conventions.m
   - None
 - Follow-ups:
   - None
+
+## Phase 4n: Remove copied provider wiring (2026-12-21)
+- Tests: 1644 -> 1818 (given 171)
+- New public names: providers: UnknownProvider, AccountAlert, Provider, GMAIL, OUTLOOK, PROVIDERS, provider_for; sender_auth: domain_passes
+- Changed files: 8
+- Deviations:
+  - run_service maps each registry name to open_gmail or open_outlook
+- Follow-ups:
+  - None

@@ -138,38 +138,44 @@ def _leading_result(header: str) -> AuthResult | None:
     return AuthResult(method.lower(), result.lower(), props)
 
 
-def _outlook_verified(record: Record) -> bool:
-    if not record.authentication_results:
-        return False
-    leading = _leading_result(record.authentication_results[0])
-    if leading is None:
-        return False
-    _, rest = parse_results(record.authentication_results[0])
-    results = (leading, *rest)
-    if not any(item.method == "compauth" for item in results):
-        return False
-    domain = _sender_domain(record.sender)
-    if domain is None:
-        return False
+def domain_passes(results: tuple[AuthResult, ...], domain: str) -> bool:
     return _dmarc_passes(results, domain) or (
         _method_passes(results, "spf", "smtp.mailfrom", domain)
         and _method_passes(results, "dkim", "header.d", domain)
     )
+
+
+def _outlook_selection(record: Record) -> tuple[AuthResult, ...] | None:
+    if not record.authentication_results:
+        return None
+    leading = _leading_result(record.authentication_results[0])
+    if leading is None:
+        return None
+    _, rest = parse_results(record.authentication_results[0])
+    results = (leading, *rest)
+    if not any(item.method == "compauth" for item in results):
+        return None
+    return results
+
+
+def _gmail_selection(record: Record) -> tuple[AuthResult, ...] | None:
+    expected = AUTHSERV_IDS.get(record.provider)
+    if expected is None or not record.authentication_results:
+        return None
+    authserv_id, results = parse_results(record.authentication_results[0])
+    if authserv_id != expected:
+        return None
+    return results
 
 
 def verified(record: Record) -> bool:
     if record.provider == "outlook":
-        return _outlook_verified(record)
-    expected = AUTHSERV_IDS.get(record.provider)
-    if expected is None or not record.authentication_results:
+        results = _outlook_selection(record)
+    else:
+        results = _gmail_selection(record)
+    if results is None:
         return False
     domain = _sender_domain(record.sender)
     if domain is None:
         return False
-    authserv_id, results = parse_results(record.authentication_results[0])
-    if authserv_id != expected:
-        return False
-    return _dmarc_passes(results, domain) or (
-        _method_passes(results, "spf", "smtp.mailfrom", domain)
-        and _method_passes(results, "dkim", "header.d", domain)
-    )
+    return domain_passes(results, domain)

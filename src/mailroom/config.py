@@ -6,7 +6,7 @@ from typing import Annotated, cast
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from mailroom.record import ACCOUNT_PATTERN
@@ -132,50 +132,23 @@ class Settings(BaseSettings):
             raise ValueError(TIME_ZONE_MESSAGE) from None
         return value
 
-    @field_validator("discord_channel_id")
+    @field_validator("discord_channel_id", "discord_owner_id", "discord_guild_id")
     @classmethod
-    def _check_discord_channel_id(cls, value: str) -> str:
+    def _check_discord_id(cls, value: str, info: ValidationInfo) -> str:
         if value == "" or _CHANNEL_ID.fullmatch(value):
             return value
-        raise ValueError(DISCORD_CHANNEL_MESSAGE)
+        raise ValueError(_FIELD_MESSAGES[info.field_name])
 
-    @field_validator("discord_owner_id")
+    @field_validator("gmail_accounts", "outlook_accounts", mode="before")
     @classmethod
-    def _check_discord_owner_id(cls, value: str) -> str:
-        if value == "" or _CHANNEL_ID.fullmatch(value):
-            return value
-        raise ValueError(DISCORD_OWNER_MESSAGE)
-
-    @field_validator("discord_guild_id")
-    @classmethod
-    def _check_discord_guild_id(cls, value: str) -> str:
-        if value == "" or _CHANNEL_ID.fullmatch(value):
-            return value
-        raise ValueError(DISCORD_GUILD_MESSAGE)
-
-    @field_validator("gmail_accounts", mode="before")
-    @classmethod
-    def _check_gmail_accounts(cls, value: object) -> tuple[str, ...]:
+    def _check_account_list(cls, value: object, info: ValidationInfo) -> tuple[str, ...]:
         if value == () or value == "":
             return ()
         names = tuple(part.strip() for part in cast(str, value).split(","))
         seen: set[str] = set()
         for name in names:
             if _ACCOUNT.fullmatch(name) is None or name in seen:
-                raise ValueError(GMAIL_ACCOUNTS_MESSAGE)
-            seen.add(name)
-        return names
-
-    @field_validator("outlook_accounts", mode="before")
-    @classmethod
-    def _check_outlook_accounts(cls, value: object) -> tuple[str, ...]:
-        if value == () or value == "":
-            return ()
-        names = tuple(part.strip() for part in cast(str, value).split(","))
-        seen: set[str] = set()
-        for name in names:
-            if _ACCOUNT.fullmatch(name) is None or name in seen:
-                raise ValueError(OUTLOOK_ACCOUNTS_MESSAGE)
+                raise ValueError(_FIELD_MESSAGES[info.field_name])
             seen.add(name)
         return names
 

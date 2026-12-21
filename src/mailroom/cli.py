@@ -1,7 +1,10 @@
 import signal
 import threading
 import webbrowser
+from collections.abc import Callable
+from typing import Protocol
 
+import httpx
 import typer
 
 from mailroom import __version__, commands, discord_post, gmail_login, oauth, outlook_login, service
@@ -26,52 +29,58 @@ def version() -> None:
     typer.echo(f"mailroom {__version__}")
 
 
-@app.command("gmail-login")
-def gmail_login_command(account: str, new_client: bool = False) -> None:
-    """Sign in to one Gmail account and store its refresh token."""
+class _LoginFlow(Protocol):
+    def new_http(self) -> httpx.Client: ...
 
+    def login(
+        self,
+        account: str,
+        http: httpx.Client,
+        *,
+        ask: Callable[[str], str],
+        open_browser: Callable[[str], object],
+        new_client: bool = False,
+    ) -> str: ...
+
+
+def _login_command(
+    account: str,
+    new_client: bool,
+    *,
+    flow: _LoginFlow,
+    sign_in: str,
+    error: type[Exception],
+) -> None:
     def open_browser(address: str) -> None:
-        typer.echo("Opening Google sign-in. If no browser opens, visit:")
+        typer.echo(f"Opening {sign_in} sign-in. If no browser opens, visit:")
         typer.echo(address)
         webbrowser.open(address)
 
     try:
-        with gmail_login.new_http() as http:
-            signed_in = gmail_login.login(
+        with flow.new_http() as http:
+            signed_in = flow.login(
                 account,
                 http,
                 ask=lambda label: typer.prompt(label, hide_input=True),
                 open_browser=open_browser,
                 new_client=new_client,
             )
-    except (oauth.LoginError, GmailError, KeychainError, ValueError) as error:
-        typer.echo(str(error), err=True)
+    except (oauth.LoginError, error, KeychainError, ValueError) as caught:
+        typer.echo(str(caught), err=True)
         raise typer.Exit(1) from None
     typer.echo(f"Signed in: {account} ({signed_in})")
+
+
+@app.command("gmail-login")
+def gmail_login_command(account: str, new_client: bool = False) -> None:
+    """Sign in to one Gmail account and store its refresh token."""
+    _login_command(account, new_client, flow=gmail_login, sign_in="Google", error=GmailError)
 
 
 @app.command("outlook-login")
 def outlook_login_command(account: str, new_client: bool = False) -> None:
     """Sign in to one live.com account and store its refresh token."""
-
-    def open_browser(address: str) -> None:
-        typer.echo("Opening Microsoft sign-in. If no browser opens, visit:")
-        typer.echo(address)
-        webbrowser.open(address)
-
-    try:
-        with outlook_login.new_http() as http:
-            signed_in = outlook_login.login(
-                account,
-                http,
-                ask=lambda label: typer.prompt(label, hide_input=True),
-                open_browser=open_browser,
-                new_client=new_client,
-            )
-    except (oauth.LoginError, OutlookError, KeychainError, ValueError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from None
-    typer.echo(f"Signed in: {account} ({signed_in})")
+    _login_command(account, new_client, flow=outlook_login, sign_in="Microsoft", error=OutlookError)
 
 
 @app.command("discord-commands")

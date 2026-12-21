@@ -14,10 +14,9 @@ from mailroom import (
     discord_post,
     extractor,
     gmail,
-    gmail_sync,
     ids,
     outlook,
-    outlook_sync,
+    providers,
     tasks_app,
     triage,
 )
@@ -26,10 +25,11 @@ from mailroom.config import Settings
 from mailroom.discord_post import DiscordUnavailable, PostReport
 from mailroom.extractor import ModelUnavailable
 from mailroom.gateway import GatewayStopped, run_gateway
-from mailroom.gmail import GmailAuthError, GmailClient, GmailError
+from mailroom.gmail import GmailClient
 from mailroom.keychain import KeychainError, KeychainUnavailable, SecretMissing
 from mailroom.mail_sync import SyncResult
-from mailroom.outlook import OutlookAuthError, OutlookClient, OutlookError, OutlookTokenUnsaved
+from mailroom.outlook import OutlookClient
+from mailroom.providers import AccountAlert
 from mailroom.store import Store, is_busy, open_store
 from mailroom.tasks_app import TasksUnavailable
 
@@ -76,10 +76,7 @@ def run_round(
 ) -> None:
     store.clear_expired_text()
     for client in mail_clients:
-        if isinstance(client, OutlookClient):
-            _outlook_account(store, client, health)
-        else:
-            _gmail_account(store, client, health)
+        _account(store, client, health)
     triaged = 0
     try:
         for provider, message_id in store.untriaged():
@@ -128,10 +125,11 @@ def run_service(
     health = Health(say)
     store = open_store(settings)
     store.set_lock_wait(POLL_LOCK_SECONDS)
-    mail_clients: list[GmailClient | OutlookClient] = [
-        open_gmail(account) for account in settings.gmail_accounts
-    ]
-    mail_clients.extend(open_outlook(account) for account in settings.outlook_accounts)
+    openers = {"gmail": open_gmail, "outlook": open_outlook}
+    mail_clients: list[GmailClient | OutlookClient] = []
+    for entry in providers.PROVIDERS:
+        for account in getattr(settings, entry.setting):
+            mail_clients.append(openers[entry.name](account))
     model_http = open_model_http()
     discord_http = open_discord_http()
     tasks_http = open_tasks_http()
@@ -333,88 +331,47 @@ def _tasks(store: Store, report: PostReport | None) -> None:
     )
 
 
-def _gmail_account(store: Store, client: GmailClient, health: Health) -> None:
+def _account(store: Store, client: GmailClient | OutlookClient, health: Health) -> None:
+    entry = providers.provider_for(client)
+    part = f"{entry.name} {client.account}"
+    reported = tuple(alert.error for alert in entry.alerts) + entry.errors
     try:
-        result = gmail_sync.sync_gmail(client, store)
-    except GmailAuthError as error:
-        health.report(f"gmail {client.account}", str(error))
-        _gmail(store, client.account, True)
-    except (GmailError, KeychainError) as error:
-        health.report(f"gmail {client.account}", str(error))
+        result: SyncResult = entry.sync(client, store)
+    except reported as error:
+        health.report(part, str(error))
+        for alert in entry.alerts:
+            if isinstance(error, alert.error):
+                _track_alert(store, client.account, alert, True)
+                break
     else:
-        health.report(f"gmail {client.account}", "ok")
-        _gmail(store, client.account, False)
-        _catch_up(store, client.account, result)
+        health.report(part, "ok")
+        for alert in entry.alerts:
+            _track_alert(store, client.account, alert, False)
+        if result.kind == "catch_up" and result.offline_since is not None:
+            offline = result.offline_since
+            alerts.notice(
+                store,
+                entry.catch_up_key.format(account=client.account, since=offline.isoformat()),
+                alerts.catch_up_text(
+                    client.account,
+                    clock.now() - offline,
+                    len(result.stored),
+                    result.gap,
+                    entry.name,
+                ),
+            )
 
 
-def _outlook_account(store: Store, client: OutlookClient, health: Health) -> None:
-    try:
-        result = outlook_sync.sync_outlook(client, store)
-    except OutlookAuthError as error:
-        health.report(f"outlook {client.account}", str(error))
-        _outlook(store, client.account, True)
-    except OutlookTokenUnsaved as error:
-        health.report(f"outlook {client.account}", str(error))
-        _outlook_token(store, client.account, True)
-    except (OutlookError, KeychainError) as error:
-        health.report(f"outlook {client.account}", str(error))
-    else:
-        health.report(f"outlook {client.account}", "ok")
-        _outlook(store, client.account, False)
-        _outlook_token(store, client.account, False)
-        _catch_up(store, client.account, result, "outlook")
-
-
-def _gmail(store: Store, account: str, failing: bool) -> None:
+def _track_alert(store: Store, account: str, alert: AccountAlert, failing: bool) -> None:
     alerts.track(
         store,
-        f"gmail-auth:{account}",
+        f"{alert.problem}:{account}",
         failing,
         wait=timedelta(0),
-        raised=L.ALERT_GMAIL_AUTH.format(account=account),
+        raised=alert.raised.format(account=account),
         ping=True,
-        resolved=L.ALERT_GMAIL_FIXED.format(account=account),
+        resolved=alert.resolved.format(account=account),
     )
-
-
-def _outlook(store: Store, account: str, failing: bool) -> None:
-    alerts.track(
-        store,
-        f"outlook-auth:{account}",
-        failing,
-        wait=timedelta(0),
-        raised=L.ALERT_OUTLOOK_AUTH.format(account=account),
-        ping=True,
-        resolved=L.ALERT_OUTLOOK_FIXED.format(account=account),
-    )
-
-
-def _outlook_token(store: Store, account: str, failing: bool) -> None:
-    alerts.track(
-        store,
-        f"outlook-token:{account}",
-        failing,
-        wait=timedelta(0),
-        raised=L.ALERT_OUTLOOK_UNSAVED.format(account=account),
-        ping=True,
-        resolved=L.ALERT_OUTLOOK_SAVED.format(account=account),
-    )
-
-
-def _catch_up(store: Store, account: str, result: SyncResult, provider: str = "gmail") -> None:
-    if result.kind == "catch_up" and result.offline_since is not None:
-        offline = result.offline_since
-        if provider == "gmail":
-            key = f"catch-up:{account}:{offline.isoformat()}"
-        else:
-            key = f"catch-up:{provider}:{account}:{offline.isoformat()}"
-        alerts.notice(
-            store,
-            key,
-            alerts.catch_up_text(
-                account, clock.now() - offline, len(result.stored), result.gap, provider
-            ),
-        )
 
 
 def _model(store: Store, failing: bool) -> None:

@@ -1,7 +1,7 @@
 ---
 description: Git and CI/CD operator. Status, diffs, semantic commits, push, and CI log inspection
 mode: subagent
-model: ollama/qwen3.8:27b
+model: cursor-acp/claude-haiku-5-5-low
 permissions:
   - action: "*"
     resource: "*"

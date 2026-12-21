@@ -1,7 +1,7 @@
 ---
 description: Front-door agent that routes work to spec, coder, verifier and ops
 mode: primary
-model: ollama/qwen3.8:27b
+model: claude-agent/claude-sonnet-5#medium
 permissions:
   - action: "*"
     resource: "*"

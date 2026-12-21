@@ -1,5 +1,7 @@
 # Phase conventions
 
+> **Superseded (2026-12-21).** Development now follows the spec-driven workflow in `AGENTS.md` and `.opencode/agents/`. Kept for history.
+
 Every phase spec and verification guide follows this document. A spec states only what is particular to its phase and points here for the rest. Where a spec says something different, the spec wins.
 
 ## Phase ids and files

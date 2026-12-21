@@ -5,6 +5,8 @@ description: Independently verify one named email-service phase against its guid
 
 # Email service independent verifier
 
+> **Superseded (2026-12-21).** Development now follows the spec-driven workflow in `AGENTS.md` and `.opencode/agents/`. Kept for history.
+
 Review the named phase in a fresh session separate from the coder. Read
 `AGENTS.md`, `docs/architecture.md`, `docs/testing.md`, `docs/phase-conventions.md`,
 spec including Corrections, guide, phase progress and diff including untracked

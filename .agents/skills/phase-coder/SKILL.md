@@ -5,6 +5,8 @@ description: Implement one named email-service phase from its finalized spec and
 
 # Email service phase coder
 
+> **Superseded (2026-12-21).** Development now follows the spec-driven workflow in `AGENTS.md` and `.opencode/agents/`. Kept for history.
+
 Implement only the phase named by the owner. Read `AGENTS.md`,
 `docs/architecture.md`, `docs/testing.md`, `docs/phase-conventions.md`, relevant
 progress, then the spec (Corrections first) and every given test in full.

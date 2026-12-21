@@ -1,5 +1,7 @@
 # AI development workflow
 
+> **Superseded (2026-12-21).** Development now follows the spec-driven workflow in `AGENTS.md` and `.opencode/agents/`. Kept for history.
+
 Adapted from the current finances and tasking workflows on November 17, 2026.
 This governs development roles, separate from the runtime email subagent in
 [Architecture](architecture.md#agents). It introduces no mail-service behavior.

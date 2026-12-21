@@ -5,6 +5,8 @@ description: Design, split, revise, or review email-service phase specs and veri
 
 # Email service phase architect
 
+> **Superseded (2026-12-21).** Development now follows the spec-driven workflow in `AGENTS.md` and `.opencode/agents/`. Kept for history.
+
 Produce a complete executable spec for a coder and a guide for a separate
 verifier. A planning assignment includes validation and handoff; a draft is an
 intermediate artifact. Do not implement the feature or launch other agents.

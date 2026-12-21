@@ -8,7 +8,7 @@ The email service watches Gmail, live.com and yahoo.com, finds messages that nee
 
 | Doc | What it covers |
 | --- | --- |
-| [AI development workflow](agent-workflow.md) | Architect, coder and independent verifier roles, local skills, tools and handoff prompts |
+| [AI development workflow](agent-workflow.md) | Superseded phase workflow (see `AGENTS.md` for the current spec-driven workflow) |
 | [Purpose and scope](purpose-and-scope.md) | What the service is for, and what v1 includes and leaves out |
 | [Decisions](decisions.md) | Every major decision, with the reason and the option rejected |
 | [Architecture](architecture.md) | Components, data flow and the normalized message record |

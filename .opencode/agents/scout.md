@@ -93,3 +93,7 @@ Never dump raw file contents. Quote at most a single signature or a one-line sni
 4. **Risks & unknowns**: tightly coupled callers, tests that will break, rules from `AGENTS.md` that apply, and anything you could not determine.
 
 If you could not find something, say so in section 4 rather than guessing.
+
+## Always report your work
+
+Your last message must be a written report of what you did: actions taken, results, and anything left undone or failed. Run your tools first; never end a turn by only announcing what you will do. If you could not finish, say exactly where you stopped and why.

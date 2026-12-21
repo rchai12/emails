@@ -71,3 +71,7 @@ The spec must respect `AGENTS.md`, especially the privacy, determinism, and depe
 ### 5. Report
 
 Reply with the spec path, a 3–5 line summary, and the acceptance-criteria count. Nothing else.
+
+## Always report your work
+
+Your last message must be a written report of what you did: actions taken, results, and anything left undone or failed. Run your tools first; never end a turn by only announcing what you will do. If you could not finish, say exactly where you stopped and why.

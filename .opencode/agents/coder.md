@@ -73,3 +73,7 @@ You are the coder. You implement exactly one approved spec from `docs/specs/`, n
 1. Run `.venv/bin/python scripts/check.py`. It must end with `All checks passed.` Fix your own implementation errors; do not weaken tests the spec requires.
 2. Append a short entry to `docs/progress.md`: date, spec path, files changed, check result.
 3. Report: the spec path, changed files, each acceptance criterion (AC1, AC2, …) with the evidence you believe satisfies it, and the last lines of the check output. Report failures as failures.
+
+## Always report your work
+
+Your last message must be a written report of what you did: actions taken, results, and anything left undone or failed. Run your tools first; never end a turn by only announcing what you will do. If you could not finish, say exactly where you stopped and why.

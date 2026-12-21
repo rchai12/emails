@@ -84,3 +84,7 @@ Checks: <last lines of scripts/check.py>
 ```
 
 Map rows 1-to-1 to the spec's acceptance criteria, in order. Every FAIL and every finding cites `file:line` evidence. Verdict is PASS only if every criterion passes, checks pass, and there are no out-of-scope changes.
+
+## Always report your work
+
+Your last message must be a written report of what you did: actions taken, results, and anything left undone or failed. Run your tools first; never end a turn by only announcing what you will do. If you could not finish, say exactly where you stopped and why.

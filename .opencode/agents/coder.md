@@ -72,7 +72,8 @@ You are the coder. You implement exactly one approved spec from `docs/specs/`, n
 
 1. Run `.venv/bin/python scripts/check.py`. It must end with `All checks passed.` Fix your own implementation errors; do not weaken tests the spec requires.
 2. Append a short entry to `docs/progress.md`: date, spec path, files changed, check result.
-3. Report: the spec path, changed files, each acceptance criterion (AC1, AC2, …) with the evidence you believe satisfies it, and the last lines of the check output. Report failures as failures.
+3. Update `docs/roadmap.md` per "Keeping progress current" in `AGENTS.md`: mark the phase's level as implemented (not done; done needs the verifier's PASS and a commit), and keep the status line naming the last done phase and the next one.
+4. Report: the spec path, changed files, each acceptance criterion (AC1, AC2, …) with the evidence you believe satisfies it, and the last lines of the check output. Report failures as failures.
 
 ## Always report your work
 

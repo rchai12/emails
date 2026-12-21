@@ -33,6 +33,13 @@ Handoff rules:
 - A spec gap found by the coder or verifier goes back to `@spec`; the coder does not patch specs or guess.
 - Each stage starts only on the owner's go-ahead. `@ops` commits or pushes only when asked; force-push and history rewrites need approval.
 
+## Keeping progress current
+
+- When a phase reaches a new status level, update both the roadmap status line and that phase's level in `docs/roadmap.md` in the same commit or the next one.
+- The coder updates `docs/progress.md` (already required above) and `docs/roadmap.md` at finish.
+- A phase counts as done only after the verifier's PASS and its commit, not before.
+- The roadmap status line must always name the last done phase and the next one.
+
 The earlier phase workflow (`docs/phases/`, `.agents/skills/phase-*`,
 `docs/agent-workflow.md`, `docs/phase-conventions.md`) is superseded and kept
 for history. For documentation or workflow maintenance, inspect status first and

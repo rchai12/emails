@@ -1,7 +1,7 @@
 ---
 description: Independent read-only verifier. Checks git diff against a docs/specs/*.md file, criterion by criterion
 mode: subagent
-model: cursor-acp/grok-4.7-medium
+model: claude-agent/claude-sonnet-5#medium
 permissions:
   - action: "*"
     resource: "*"

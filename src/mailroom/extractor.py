@@ -1,7 +1,6 @@
 import datetime
 import json
 import re
-import unicodedata
 from dataclasses import dataclass
 from typing import cast
 from zoneinfo import ZoneInfo
@@ -24,6 +23,7 @@ from mailroom.extractor_prompt import (
     TITLE_LIMIT,
 )
 from mailroom.record import Record
+from mailroom.safe_text import is_plain
 
 TIMEOUT_SECONDS = 120.0
 
@@ -32,7 +32,6 @@ _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _TIME = re.compile(r"[0-9]{2}:[0-9]{2}")
 _FLAGS = frozenset({"actionable", "urgent", "has_deadline", "deadline_explicit", "suspicious"})
 _CONFIDENCE = ("high", "medium", "low")
-_BAD_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
 class ModelUnavailable(Exception):
@@ -93,14 +92,6 @@ def user_message(record: Record, time_zone: str) -> str:
     )
 
 
-def _plain(value: object, limit: int) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) <= limit
-        and not any(unicodedata.category(character) in _BAD_CATEGORIES for character in value)
-    )
-
-
 def _real_date(value: str) -> datetime.date | None:
     if _DATE.fullmatch(value) is None:
         return None
@@ -120,7 +111,7 @@ def _real_time(value: str) -> datetime.time | None:
 
 
 def _text_fails(value: object, limit: int, mode: str) -> bool:
-    if not _plain(value, limit):
+    if not is_plain(value, limit):
         return True
     text = cast(str, value)
     if mode == "filled":

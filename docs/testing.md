@@ -53,6 +53,8 @@ A bug here lets the service leak a secret or email text, act without approval, o
 - `commands.py` (who is trusted or muted, and what goes back to Discord; Phase 1k)
 - `service.py` (nothing lost when a part fails, nothing private in the log; Phase 1l)
 - `alerts.py` (what is announced, once, without email text; Phase 1m)
+- `safe_text.py` (the fenced-code-block renderer and the Unicode plain-text check that model
+  output and owner-typed titles are validated against; Phase 4o)
 
 ## Commands
 

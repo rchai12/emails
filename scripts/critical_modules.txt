@@ -36,3 +36,4 @@ outlook_sync.py
 outlook_login.py
 token_http.py
 providers.py
+safe_text.py

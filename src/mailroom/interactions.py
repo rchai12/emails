@@ -1,5 +1,4 @@
 import sqlite3
-import unicodedata
 import urllib.parse
 from datetime import date
 from zoneinfo import ZoneInfo
@@ -8,12 +7,13 @@ import httpx
 
 from mailroom import __version__, clock
 from mailroom import discord_layout as L
-from mailroom.checkpoint import _block, answered_message, approved_message, checkpoint2_message
+from mailroom.checkpoint import answered_message, approved_message, checkpoint2_message
 from mailroom.commands import handle_command
 from mailroom.config import Settings
 from mailroom.deadlines import read_deadline
 from mailroom.discord_post import DiscordUnavailable, incomplete
 from mailroom.record import Record
+from mailroom.safe_text import code_block, is_plain
 from mailroom.store import Answer, Due, Post, Store, Verdict, is_busy
 
 _PRESS_ACTIONS = frozenset(
@@ -33,7 +33,6 @@ _PRESS_ACTIONS = frozenset(
 )
 _SECOND_ACTIONS = frozenset({"approve", "change", "nodeadline", "drop"})
 _FORM_ACTIONS = frozenset({L.FORM_ACTION, L.TASK_FORM_ACTION})
-_BAD_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 _COMMAND_NAMES = tuple(command["name"] for command in L.COMMANDS)
 _KINDS = (2, 3, 5)
 _UNAVAILABLE = "This interaction is unavailable."
@@ -235,7 +234,7 @@ def _full_text(record: Record, cleared: bool) -> str:
         return L.FULL_EXPIRED
     if record.body_text == "":
         return L.FULL_EMPTY
-    shown = _block(record.body_text[: L.FULL_LIMIT])
+    shown = code_block(record.body_text[: L.FULL_LIMIT])
     if len(record.body_text) > L.FULL_LIMIT:
         return shown + "\n" + L.FULL_CUT_NOTE
     return shown
@@ -246,7 +245,7 @@ def _trust(event: dict[str, object], store: Store, http: httpx.Client, record: R
         _send(http, event, _private(L.NO_SENDER_TEXT))
         return "no-sender"
     store.set_sender_status(record.sender, "trusted")
-    _send(http, event, _private(L.TRUSTED_REPLY + "\n" + _block(record.sender)))
+    _send(http, event, _private(L.TRUSTED_REPLY + "\n" + code_block(record.sender)))
     return "trusted"
 
 
@@ -645,8 +644,6 @@ def _decide(
 
 
 def _accepted_title(title: str) -> str | None:
-    if title == "" or len(title) > L.FORM_TITLE_LIMIT:
-        return None
-    if any(unicodedata.category(character) in _BAD_CATEGORIES for character in title):
+    if title == "" or not is_plain(title, L.FORM_TITLE_LIMIT):
         return None
     return title

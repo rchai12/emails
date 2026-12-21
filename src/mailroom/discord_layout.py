@@ -3,7 +3,8 @@
 `mailroom.checkpoint` builds the message from these. A button's `custom_id` is
 `<PREFIX>:<action>:<item id>`; Phase 1i reads it back, so the actions and the prefix never change.
 Email-derived text is shown only inside code blocks, where Discord renders no formatting, links or
-mentions, with each backtick replaced so the text can't close the block.
+mentions. The escaping rule that makes a backtick unable to close the block lives in
+`mailroom.safe_text`.
 """
 
 API_URL = "https://discord.com/api/v10"
@@ -49,9 +50,6 @@ VERIFIED_TEXT = "Verified sender"
 UNVERIFIED_TEXT = "Sender not verified"
 BULK_TEXT = "Bulk mail"
 FOOTER_JOIN = " · "
-
-BACKTICK = "`"
-BACKTICK_STAND_IN = "ˋ"
 
 # Phase 1i: answering. Interaction response types and the ephemeral flag, from Discord's reference.
 CHANNEL_MESSAGE = 4

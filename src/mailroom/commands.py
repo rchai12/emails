@@ -7,9 +7,9 @@ import httpx
 
 from mailroom import __version__, keychain
 from mailroom import discord_layout as L
-from mailroom.checkpoint import _block
 from mailroom.config import Settings
 from mailroom.discord_post import DiscordUnavailable
+from mailroom.safe_text import code_block
 from mailroom.store import Store
 
 
@@ -54,7 +54,7 @@ def handle_command(event: dict[str, object], store: Store) -> tuple[str, str]:
     lowered = raw.lower()
     if name == "trust":
         store.set_sender_status(lowered, "trusted")
-        return "trusted", L.TRUSTED_REPLY + "\n" + _block(lowered)
+        return "trusted", L.TRUSTED_REPLY + "\n" + code_block(lowered)
     if name == "untrust":
         return _cleared(
             store, lowered, status, "trusted", "untrusted", L.UNTRUSTED_REPLY, L.NOT_TRUSTED_REPLY
@@ -106,8 +106,8 @@ def _cleared(
 ) -> tuple[str, str]:
     if status == kind:
         store.set_sender_status(address, None)
-        return outcome, removed + "\n" + _block(address)
-    return "unchanged", absent + "\n" + _block(address)
+        return outcome, removed + "\n" + code_block(address)
+    return "unchanged", absent + "\n" + code_block(address)
 
 
 def _listed(store: Store, name: str) -> str:
@@ -122,7 +122,7 @@ def _listed(store: Store, name: str) -> str:
         if len("\n".join([*shown, address])) > L.LIST_LIMIT:
             break
         shown.append(address)
-    text = f"{heading}\n" + _block("\n".join(shown))
+    text = f"{heading}\n" + code_block("\n".join(shown))
     rest = len(addresses) - len(shown)
     if rest:
         text += "\n" + L.MORE_TEXT.format(count=rest)

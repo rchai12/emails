@@ -344,3 +344,13 @@ One entry per phase, written by the coder, in the form `docs/phase-conventions.m
   - run_service maps each registry name to open_gmail or open_outlook
 - Follow-ups:
   - None
+
+## Phase 4o: Share safe text and card primitives (2026-12-21)
+- Tests: 1818 -> 1832 (given 14)
+- New public names: safe_text: BACKTICK, BACKTICK_STAND_IN, BAD_CATEGORIES, code_block, is_plain
+- Changed files: 9 (safe_text.py, test_safe_text.py, checkpoint.py, commands.py, interactions.py,
+  extractor.py, discord_layout.py, scripts/critical_modules.txt, docs/testing.md)
+- Deviations:
+  - None
+- Follow-ups:
+  - None

@@ -17,12 +17,13 @@ from mailroom import (
     ids,
     outlook,
     providers,
+    send_loop,
     tasks_app,
     triage,
 )
 from mailroom import discord_layout as L
 from mailroom.config import Settings
-from mailroom.discord_post import DiscordUnavailable, PostReport
+from mailroom.discord_post import DiscordUnavailable
 from mailroom.extractor import ModelUnavailable
 from mailroom.gateway import GatewayStopped, run_gateway
 from mailroom.gmail import GmailClient
@@ -304,7 +305,9 @@ def _listener_alert(store: Store, failing: bool, reason: str) -> None:
     )
 
 
-def _status(health: Health, part: str, call: Callable[[], PostReport]) -> PostReport | None:
+def _status(
+    health: Health, part: str, call: Callable[[], send_loop.PostReport]
+) -> send_loop.PostReport | None:
     try:
         report = call()
     except (DiscordUnavailable, KeychainError, TasksUnavailable) as error:
@@ -317,7 +320,7 @@ def _status(health: Health, part: str, call: Callable[[], PostReport]) -> PostRe
     return report
 
 
-def _tasks(store: Store, report: PostReport | None) -> None:
+def _tasks(store: Store, report: send_loop.PostReport | None) -> None:
     if report is None or (not report.stopped and report.posted == 0):
         return
     alerts.track(

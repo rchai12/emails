@@ -5,7 +5,8 @@ import httpx
 import pytest
 
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import PostReport, open_discord_http
+from mailroom.discord_post import open_discord_http
+from mailroom.send_loop import PostReport
 from mailroom.store import Store, open_store
 from tests.fakes import FakeDiscord, FakeKeychain
 from tests.integration.test_discord_post import ITEM_1, ITEM_2, RECORD, UNREAD, run

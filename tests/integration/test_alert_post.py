@@ -6,7 +6,8 @@ import pytest
 
 from mailroom.alerts import notice, post_alerts
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import DiscordUnavailable, PostReport
+from mailroom.discord_post import DiscordUnavailable
+from mailroom.send_loop import PostReport
 from mailroom.store import Store, open_store
 from tests.fakes import FakeDiscord, FakeKeychain
 from tests.support import fixed_ids

@@ -10,7 +10,7 @@ import pytest
 
 from mailroom import clock
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import PostReport
+from mailroom.send_loop import PostReport
 from mailroom.store import Store, open_store
 from mailroom.tasks_app import send_tasks
 from tests.fakes import FakeTasksApp
@@ -19,7 +19,9 @@ from tests.support import fixed_ids
 
 NOW = datetime(2026, 11, 10, 9, 0, tzinfo=UTC)
 A, B = ("a" * 32, "b" * 32)
+C = "c" * 32
 FOLLOW = replace(RECORD, message_id="m2", link="https://mail.google.com/mail/#all/m2")
+THIRD = replace(RECORD, message_id="m3", link="https://mail.google.com/mail/#all/m3")
 LINK_BODY = {
     "source": "email",
     "provider": "gmail",
@@ -147,3 +149,30 @@ def test_a_follow_up_days_after_the_task_is_still_linked(
         assert send(store, settings, fake) == PostReport(posted=1, waiting=0, stopped="")
         assert fake.links == {"gmail:m2": ("link-1", "task-1", LINK_BODY)}
         assert len(fake.tasks) == 1
+
+
+def test_a_stopped_task_round_leaves_a_sendable_link_unqueued(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    fake = FakeTasksApp()
+    with open_store(settings) as store:
+        fixed_ids(monkeypatch, A, B, C)
+        store.add(RECORD)
+        store.save_triage("gmail", "m1", NOTIFY)
+        store.queue_notified()
+        store.record_answer(A, "yes", "Pay the bill")
+        store.record_approval(A, "nodeadline", "Pay the bill", None)
+        follow_up(store)
+        store.record_answer(B, "link", "")
+        store.add(THIRD)
+        store.save_triage("gmail", "m3", NOTIFY)
+        store.queue_notified()
+        store.record_answer(C, "yes", "Renew the lease")
+        store.record_approval(C, "nodeadline", "Renew the lease", None)
+        fake.failures.extend([None, httpx.Response(503)])
+        assert send(store, settings, fake) == PostReport(posted=1, waiting=1, stopped="503")
+        assert len(fake.requests) == 2
+        assert store.link(B) is None
+        assert fake.links == {}
+        assert send(store, settings, fake) == PostReport(posted=2, waiting=0, stopped="")
+        assert list(fake.links) == ["gmail:m2"]

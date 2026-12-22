@@ -9,8 +9,9 @@ import pytest
 from mailroom import clock, gmail_sync
 from mailroom.alerts import post_alerts
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import DiscordUnavailable, PostReport
+from mailroom.discord_post import DiscordUnavailable
 from mailroom.gmail_sync import SyncResult
+from mailroom.send_loop import PostReport
 from mailroom.store import Store, open_store
 from tests.fakes import FakeDiscord, FakeKeychain
 from tests.integration.test_service_alerts import GOOD, NOW, World, deliver

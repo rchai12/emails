@@ -10,7 +10,7 @@ import pytest
 
 from mailroom import clock
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import PostReport
+from mailroom.send_loop import PostReport
 from mailroom.store import Due, Store, open_store
 from mailroom.tasks_app import TasksUnavailable, open_tasks_http, send_tasks
 from tests.fakes import FakeTasksApp
@@ -152,6 +152,16 @@ def test_a_dropped_or_undecided_item_is_never_sent(store: Store, settings: Setti
     store.record_answer(store.post("gmail", "m2").item_id, "yes", "Pay the bill")
     assert send(store, settings, fake) == PostReport(posted=0, waiting=0, stopped="")
     assert fake.requests == []
+
+
+def test_only_the_approved_title_and_deadline_are_sent(store: Store, settings: Settings) -> None:
+    fake = FakeTasksApp()
+    item = store.post("gmail", "m1").item_id
+    store.record_answer(item, "yes", "Draft title from the email")
+    store.record_approval(item, "approve", "Pay the bill", DUE)
+    assert send(store, settings, fake) == PostReport(posted=1, waiting=0, stopped="")
+    (request,) = fake.requests
+    assert json.loads(request.content) == BODY
 
 
 def test_the_tasks_client_ignores_proxies_and_redirects() -> None:

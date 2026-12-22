@@ -4,10 +4,10 @@ from datetime import timedelta
 
 import httpx
 
-from mailroom import clock
+from mailroom import clock, send_loop
 from mailroom import discord_layout as L
 from mailroom.config import Settings
-from mailroom.discord_post import DiscordUnavailable, PostReport, send_messages
+from mailroom.discord_post import DiscordUnavailable, send_messages
 from mailroom.store import Alert, Store
 
 MODEL_WAIT = timedelta(minutes=15)
@@ -51,7 +51,7 @@ def catch_up_text(
     return text
 
 
-def post_alerts(store: Store, settings: Settings, http: httpx.Client) -> PostReport:
+def post_alerts(store: Store, settings: Settings, http: httpx.Client) -> send_loop.PostReport:
     if settings.discord_channel_id == "" or settings.discord_owner_id == "":
         raise DiscordUnavailable("not configured") from None
     owner = settings.discord_owner_id

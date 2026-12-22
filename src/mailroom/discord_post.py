@@ -1,9 +1,9 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import httpx
 
-from mailroom import __version__, clock, keychain
+from mailroom import __version__, clock, keychain, send_loop
 from mailroom import discord_layout as L
 from mailroom.checkpoint import checkpoint_message, combined_message, followup_message
 from mailroom.config import Settings
@@ -18,16 +18,8 @@ class DiscordUnavailable(Exception):
         super().__init__(f"discord unavailable ({detail})")
 
 
-@dataclass(frozen=True)
-class PostReport:
-    posted: int
-    waiting: int
-    stopped: str
-    skipped: int = 0
-
-
 def open_discord_http() -> httpx.Client:
-    return httpx.Client(timeout=TIMEOUT_SECONDS, trust_env=False, follow_redirects=False)
+    return send_loop.open_client(TIMEOUT_SECONDS)
 
 
 def send_messages[T](
@@ -36,30 +28,23 @@ def send_messages[T](
     pending: Sequence[T],
     body: Callable[[T], dict[str, object]],
     mark: Callable[[T, str], object],
-) -> PostReport:
+) -> send_loop.PostReport:
     if not pending:
-        return PostReport(posted=0, waiting=0, stopped="")
+        return send_loop.PostReport(posted=0, waiting=0, stopped="")
     token = keychain.get_secret(L.TOKEN_NAME)
     url = f"{L.API_URL}/channels/{settings.discord_channel_id}/messages"
     headers = {
         "Authorization": f"Bot {token}",
         "User-Agent": L.USER_AGENT.format(version=__version__),
     }
-    posted = 0
-    for index, item in enumerate(pending):
-        payload = body(item)
-        try:
-            response = http.post(url, json=payload, headers=headers)
-        except httpx.TransportError:
-            return PostReport(posted, len(pending) - index, "network")
-        if response.status_code != 200:
-            return PostReport(posted, len(pending) - index, str(response.status_code))
-        message_id = _message_id(response)
-        if message_id is None:
-            return PostReport(posted, len(pending) - index, "response")
-        mark(item, message_id)
-        posted += 1
-    return PostReport(posted, 0, "")
+    return send_loop.send_queue(
+        http,
+        pending,
+        lambda item: send_loop.Attempt(url, body(item), headers),
+        (200,),
+        send_loop.json_id,
+        mark,
+    )
 
 
 def incomplete(store: Store, post: Post) -> bool:
@@ -70,11 +55,7 @@ def incomplete(store: Store, post: Post) -> bool:
     return post.card == "followup" and store.approval(post.follows) is None
 
 
-def keep(store: Store, item_id: str) -> None:
-    store.queue_alert(f"incomplete:{item_id}", L.ALERT_INCOMPLETE.format(item=item_id), False)
-
-
-def post_pending(store: Store, settings: Settings, http: httpx.Client) -> PostReport:
+def post_pending(store: Store, settings: Settings, http: httpx.Client) -> send_loop.PostReport:
     if settings.discord_channel_id == "":
         raise DiscordUnavailable("not configured") from None
     store.queue_notified()
@@ -105,7 +86,7 @@ def post_pending(store: Store, settings: Settings, http: httpx.Client) -> PostRe
     kept = 0
     for post in store.pending_posts():
         if incomplete(store, post):
-            keep(store, post.item_id)
+            send_loop.keep(store, post.item_id)
             kept += 1
         else:
             pending.append(post)
@@ -122,13 +103,3 @@ def _wanted(verdict: Verdict, settings: Settings) -> str:
     ):
         return "combined"
     return "first"
-
-
-def _message_id(response: httpx.Response) -> str | None:
-    try:
-        found = response.json()["id"]
-    except (ValueError, TypeError, KeyError):
-        found = None
-    if isinstance(found, str):
-        return found
-    return None

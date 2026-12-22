@@ -3,8 +3,9 @@ import pytest
 
 from mailroom import __version__
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import PostReport, send_messages
+from mailroom.discord_post import send_messages
 from mailroom.keychain import SecretMissing
+from mailroom.send_loop import PostReport
 from tests.fakes import FakeDiscord, FakeKeychain
 
 URL = "https://discord.com/api/v10/channels/111111111111111111/messages"

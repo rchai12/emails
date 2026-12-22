@@ -8,13 +8,10 @@ import pytest
 
 from mailroom.checkpoint import checkpoint_message
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import (
-    DiscordUnavailable,
-    PostReport,
-    post_pending,
-)
+from mailroom.discord_post import DiscordUnavailable, post_pending
 from mailroom.keychain import SecretMissing
 from mailroom.record import Record
+from mailroom.send_loop import PostReport
 from mailroom.store import Store, Verdict, open_store
 from tests.fakes import FakeDiscord, FakeKeychain
 from tests.support import fixed_ids

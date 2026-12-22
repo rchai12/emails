@@ -62,6 +62,8 @@ A bug here lets the service leak a secret or email text, act without approval, o
   write-or-already-answered/update-card tail; Phase 4q)
 - `interaction_second.py` (the checkpoint 2 decisions, the combined card and the follow-up card's
   link; Phase 4q)
+- `send_loop.py` (the shared queued-delivery driver: iteration, the status/id branches and the
+  counts every destination reports; Phase 4r)
 
 ## Commands
 

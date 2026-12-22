@@ -388,3 +388,24 @@ One entry per phase, written by the coder, in the form `docs/phase-conventions.m
     spec's §2/§5/AC19, even though my assignment asked me to also correct them now; the spec
     explicitly defers that correction to the verifier's PASS commit. Flagged as a conflict for
     resolution rather than resolved unilaterally.
+
+## Phase 4r: Unify queued task/link delivery (2026-12-22)
+- Tests: 1881 -> 1896 (given 15: 13 in new test_send_loop.py, 1 in test_send_tasks.py, 1 in
+  test_send_links.py)
+- New public names: send_loop: PostReport, Attempt, open_client, json_id, no_id, keep, send_queue;
+  tasks_app: TIMEOUT_SECONDS, ACCEPTED
+- Changed files: 18 (new send_loop.py, new test_send_loop.py, discord_post.py, tasks_app.py,
+  alerts.py, service.py, test_send_tasks.py, test_send_links.py, test_send_messages.py,
+  test_discord_post.py, test_discord_post_more.py, test_post_combined.py, test_alert_post.py,
+  test_alerts_more.py, scripts/critical_modules.txt, docs/testing.md, docs/roadmap.md,
+  docs/progress.md)
+- Deviations:
+  - The module docstring in §5's interface listing (`"""One queued-delivery loop: post each
+    pending item, stop at the first failure, report the counts."""`) is 101 characters, one over
+    `pyproject.toml`'s `line-length = 100`, and `ruff check .` failed on it. Shortened to "report
+    counts" (97 characters) to pass lint; no code behaviour, interface or test depends on the exact
+    wording.
+- Follow-ups:
+  - The 4r row (docs/roadmap.md:123) is set to Implemented, but the stale status line (line 5),
+    next-build-order line (line 11) and Phase 4e-4t bullet (near line 55) are left untouched per
+    the spec's §5 "Roadmap updates" and AC17, pending the verifier's PASS commit.

@@ -10,7 +10,8 @@ import pytest
 from mailroom import clock
 from mailroom.checkpoint import checkpoint_message, combined_message
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import PostReport, post_pending
+from mailroom.discord_post import post_pending
+from mailroom.send_loop import PostReport
 from mailroom.store import Due, Store, Verdict, open_store
 from tests.fakes import FakeDiscord, FakeKeychain
 from tests.integration.test_triage import EXTRACTION, RECORD

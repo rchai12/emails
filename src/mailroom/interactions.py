@@ -1,41 +1,24 @@
 import sqlite3
-import urllib.parse
 from datetime import date
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from mailroom import __version__, clock
+from mailroom import clock
 from mailroom import discord_layout as L
+from mailroom import interaction_first as F
+from mailroom import interaction_routing as R
 from mailroom.checkpoint import answered_message, approved_message, checkpoint2_message
 from mailroom.commands import handle_command
 from mailroom.config import Settings
 from mailroom.deadlines import read_deadline
 from mailroom.discord_post import DiscordUnavailable, incomplete
 from mailroom.record import Record
-from mailroom.safe_text import code_block, is_plain
+from mailroom.safe_text import code_block
 from mailroom.store import Answer, Due, Post, Store, Verdict, is_busy
 
-_PRESS_ACTIONS = frozenset(
-    {
-        "full",
-        "link",
-        "yes",
-        "edit",
-        "notask",
-        "mute",
-        "trust",
-        "approve",
-        "change",
-        "nodeadline",
-        "drop",
-    }
-)
 _SECOND_ACTIONS = frozenset({"approve", "change", "nodeadline", "drop"})
-_FORM_ACTIONS = frozenset({L.FORM_ACTION, L.TASK_FORM_ACTION})
 _COMMAND_NAMES = tuple(command["name"] for command in L.COMMANDS)
-_KINDS = (2, 3, 5)
-_UNAVAILABLE = "This interaction is unavailable."
 
 
 def handle_interaction(
@@ -46,20 +29,20 @@ def handle_interaction(
     if type(event) is not dict:
         return "ignored"
     kind = event.get("type")
-    if type(kind) is not int or kind not in _KINDS or not _addressable(event):
+    if type(kind) is not int or kind not in R.KINDS or not R.addressable(event):
         return "ignored"
-    if not _well_formed(event, kind):
+    if not R.well_formed(event, kind):
         if kind == 2:
-            _send(http, event, _private(_UNAVAILABLE))
+            R.send_callback(http, event, R.private_reply(R.UNAVAILABLE))
         else:
-            _send(http, event, {"type": L.DEFERRED_UPDATE})
+            R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
         return "ignored"
     try:
         return _handle(event, kind, store, settings, http)
     except sqlite3.OperationalError as error:
         if not is_busy(error):
             raise
-    _send(http, event, _private(L.BUSY_TEXT))
+    R.send_callback(http, event, R.private_reply(L.BUSY_TEXT))
     return "busy"
 
 
@@ -72,27 +55,27 @@ def _handle(
             return answered
     if kind not in (3, 5):
         return "ignored"
-    action, item_id = _button(event)
+    action, item_id = R.pressed_action(event)
     if (
-        _presser(event) != settings.discord_owner_id
+        R.presser(event) != settings.discord_owner_id
         or event.get("channel_id") != settings.discord_channel_id
-        or action == ""
-        or (kind == 3 and action not in _PRESS_ACTIONS)
-        or (kind == 5 and action not in _FORM_ACTIONS)
+        or not R.routed(kind, action)
         or store.post_by_item(item_id) is None
     ):
-        _send(http, event, {"type": L.DEFERRED_UPDATE})
+        R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
         return "ignored"
     post = store.post_by_item(item_id)
     if incomplete(store, post):
-        _send(http, event, _private(L.INCOMPLETE_TEXT))
+        R.send_callback(http, event, R.private_reply(L.INCOMPLETE_TEXT))
         return "incomplete"
     stored = store.get(post.provider, post.message_id)
     triaged = store.triage(post.provider, post.message_id)
     record = stored.record
     verdict = triaged.verdict
     if kind == 3 and action == "full":
-        _send(http, event, _private(_full_text(record, stored.text_cleared_at is not None)))
+        R.send_callback(
+            http, event, R.private_reply(_full_text(record, stored.text_cleared_at is not None))
+        )
         return "full"
     if kind == 3 and action == "trust":
         return _trust(event, store, http, record)
@@ -105,74 +88,16 @@ def _handle(
     found = store.answer(item_id)
     if found is None:
         if action in _SECOND_ACTIONS or (post.card == "followup" and action == "edit"):
-            _send(http, event, {"type": L.DEFERRED_UPDATE})
+            R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
             return "ignored"
         task_title = ""
         if post.card == "followup" and action in ("notask", "mute"):
             task_title = store.approval(post.follows).title
-        return _first_answer(event, store, http, record, verdict, item_id, action, task_title)
+        return F.first_answer(event, store, http, record, verdict, item_id, action, task_title)
     if found.answer in ("yes", "edit") and store.approval(item_id) is None:
         return _second_answer(event, store, http, record, verdict, item_id, action, found)
-    _send(http, event, _private(L.ALREADY_TEXT))
+    R.send_callback(http, event, R.private_reply(L.ALREADY_TEXT))
     return "already"
-
-
-def _text(value: object) -> bool:
-    return type(value) is str and value != ""
-
-
-def _addressable(event: dict[str, object]) -> bool:
-    identifier = event.get("id")
-    token = event.get("token")
-    if type(identifier) is not str or not 1 <= len(identifier) <= 20:
-        return False
-    if not (identifier.isascii() and identifier.isdigit()) or not _text(token):
-        return False
-    try:
-        token.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
-
-
-def _well_formed(event: dict[str, object], kind: int) -> bool:
-    data = event.get("data")
-    if type(data) is not dict or not _text(event.get("channel_id")):
-        return False
-    holder = event["member"] if "member" in event else event
-    if type(holder) is not dict or type(holder.get("user")) is not dict:
-        return False
-    if not _text(holder["user"].get("id")):
-        return False
-    if kind == 2:
-        return _command_shape(data)
-    if type(data.get("custom_id")) is not str:
-        return False
-    return kind == 3 or _form_shape(data)
-
-
-def _command_shape(data: dict[str, object]) -> bool:
-    options = data.get("options")
-    if type(data.get("name", "")) is not str:
-        return False
-    if options is None:
-        return True
-    if type(options) is not list:
-        return False
-    return all(type(option) is dict and type(option.get("name", "")) is str for option in options)
-
-
-def _form_shape(data: dict[str, object]) -> bool:
-    labels = data.get("components")
-    if type(labels) is not list:
-        return False
-    for label in labels:
-        field = label.get("component") if type(label) is dict else None
-        if type(field) is not dict:
-            return False
-        if type(field.get("custom_id")) is not str or type(field.get("value")) is not str:
-            return False
-    return True
 
 
 def _slash(
@@ -182,51 +107,14 @@ def _slash(
     if name not in _COMMAND_NAMES:
         return None
     if (
-        _presser(event) != settings.discord_owner_id
+        R.presser(event) != settings.discord_owner_id
         or event.get("channel_id") != settings.discord_channel_id
     ):
-        _send(http, event, _private(L.NOT_YOURS_TEXT))
+        R.send_callback(http, event, R.private_reply(L.NOT_YOURS_TEXT))
         return "refused"
     outcome, text = handle_command(event, store)
-    _send(http, event, _private(text))
+    R.send_callback(http, event, R.private_reply(text))
     return outcome
-
-
-def _presser(event: dict[str, object]) -> str:
-    if "member" in event:
-        return event["member"]["user"]["id"]
-    return event["user"]["id"]
-
-
-def _button(event: dict[str, object]) -> tuple[str, str]:
-    parts = str(event["data"]["custom_id"]).split(":")
-    if len(parts) == 3 and parts[0] == L.PREFIX:
-        return parts[1], parts[2]
-    return "", ""
-
-
-def _send(http: httpx.Client, event: dict[str, object], payload: dict[str, object]) -> None:
-    try:
-        response = http.post(
-            f"{L.API_URL}/interactions/{event['id']}/{_segment(event['token'])}/callback",
-            json=payload,
-            headers={"User-Agent": L.USER_AGENT.format(version=__version__)},
-        )
-    except httpx.TransportError:
-        raise DiscordUnavailable("network") from None
-    if response.status_code != 204:
-        raise DiscordUnavailable(str(response.status_code)) from None
-
-
-def _segment(token: object) -> str:
-    return urllib.parse.quote(str(token), safe="")
-
-
-def _private(content: str) -> dict[str, object]:
-    return {
-        "type": L.CHANNEL_MESSAGE,
-        "data": {"content": content, "flags": L.EPHEMERAL, "allowed_mentions": {"parse": []}},
-    }
 
 
 def _full_text(record: Record, cleared: bool) -> str:
@@ -242,79 +130,12 @@ def _full_text(record: Record, cleared: bool) -> str:
 
 def _trust(event: dict[str, object], store: Store, http: httpx.Client, record: Record) -> str:
     if record.sender == "":
-        _send(http, event, _private(L.NO_SENDER_TEXT))
+        R.send_callback(http, event, R.private_reply(L.NO_SENDER_TEXT))
         return "no-sender"
     store.set_sender_status(record.sender, "trusted")
-    _send(http, event, _private(L.TRUSTED_REPLY + "\n" + code_block(record.sender)))
+    reply = R.private_reply(L.TRUSTED_REPLY + "\n" + code_block(record.sender))
+    R.send_callback(http, event, reply)
     return "trusted"
-
-
-def _proposed(verdict: Verdict) -> str:
-    extraction = verdict.extraction
-    if extraction is None or extraction.title == "":
-        return ""
-    return extraction.title
-
-
-def _form(record: Record, verdict: Verdict, item_id: str) -> dict[str, object]:
-    prefill = _proposed(verdict) or record.subject[: L.FORM_TITLE_LIMIT]
-    field: dict[str, object] = {
-        "type": 4,
-        "custom_id": L.FORM_INPUT_ID,
-        "style": 1,
-        "min_length": 1,
-        "max_length": L.FORM_TITLE_LIMIT,
-        "required": True,
-    }
-    if prefill != "":
-        field["value"] = prefill
-    return {
-        "type": L.MODAL,
-        "data": {
-            "custom_id": f"{L.PREFIX}:{L.FORM_ACTION}:{item_id}",
-            "title": L.FORM_TITLE,
-            "components": [{"type": 18, "label": L.FORM_LABEL, "component": field}],
-        },
-    }
-
-
-def _submission(
-    event: dict[str, object],
-    store: Store,
-    http: httpx.Client,
-    record: Record,
-    verdict: Verdict,
-    item_id: str,
-) -> str:
-    if store.answer(item_id) is not None:
-        _send(http, event, _private(L.ALREADY_TEXT))
-        return "already"
-    title = _accepted_title(_submitted_title(event["data"]))
-    if title is None:
-        _send(http, event, _private(L.BAD_TITLE_TEXT))
-        return "bad-title"
-    store.record_answer(item_id, "edit", title)
-    _send(
-        http,
-        event,
-        {
-            "type": L.UPDATE_MESSAGE,
-            "data": checkpoint2_message(record, verdict, item_id, title),
-        },
-    )
-    return "answered"
-
-
-def _submitted_title(data: dict[str, object]) -> str:
-    return _field(data, L.FORM_INPUT_ID)
-
-
-def _field(data: dict[str, object], custom_id: str) -> str:
-    for label in data["components"]:
-        field = label["component"]
-        if field.get("custom_id") == custom_id:
-            return field["value"].strip()
-    return ""
 
 
 def _combined(
@@ -329,32 +150,26 @@ def _combined(
     kind: object,
 ) -> str:
     if store.answer(item_id) is not None:
-        _send(http, event, _private(L.ALREADY_TEXT))
+        R.send_callback(http, event, R.private_reply(L.ALREADY_TEXT))
         return "already"
     if kind == 5:
         if action != L.TASK_FORM_ACTION:
-            _send(http, event, {"type": L.DEFERRED_UPDATE})
+            R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
             return "ignored"
         return _combined_submission(event, store, settings, http, record, verdict, item_id)
     if action in ("yes", "edit", "drop"):
-        _send(http, event, {"type": L.DEFERRED_UPDATE})
+        R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
         return "ignored"
     if action in ("notask", "mute"):
-        return _first_answer(event, store, http, record, verdict, item_id, action)
-    if action == "change" or _proposed(verdict) == "":
-        _send(http, event, _task_form(item_id, _offer_title(record, verdict), verdict.due))
+        return F.first_answer(event, store, http, record, verdict, item_id, action)
+    if action == "change" or F.proposed(verdict) == "":
+        task_form = _task_form(item_id, F.offer_title(record, verdict), verdict.due)
+        R.send_callback(http, event, task_form)
         return "form"
     due = verdict.due if action == "approve" else None
     return _finish_combined(
-        event, store, http, record, verdict, item_id, action, _proposed(verdict), due
+        event, store, http, record, verdict, item_id, action, F.proposed(verdict), due
     )
-
-
-def _offer_title(record: Record, verdict: Verdict) -> str:
-    proposed = _proposed(verdict)
-    if proposed != "":
-        return proposed
-    return record.subject[: L.FORM_TITLE_LIMIT]
 
 
 def _combined_submission(
@@ -366,19 +181,19 @@ def _combined_submission(
     verdict: Verdict,
     item_id: str,
 ) -> str:
-    title = _accepted_title(_submitted_title(event["data"]))
+    title = F.accepted_title(F.submitted_title(event["data"]))
     if title is None:
-        _send(http, event, _private(L.BAD_TITLE_TEXT))
+        R.send_callback(http, event, R.private_reply(L.BAD_TITLE_TEXT))
         return "bad-title"
     due = _due_from_field(event["data"], settings)
     if due == "bad":
-        _send(http, event, _private(L.BAD_DEADLINE_TEXT))
+        R.send_callback(http, event, R.private_reply(L.BAD_DEADLINE_TEXT))
         return "bad-deadline"
     return _finish_combined(event, store, http, record, verdict, item_id, "change", title, due)
 
 
 def _due_from_field(data: dict[str, object], settings: Settings) -> Due | None | str:
-    text = _field(data, L.DEADLINE_INPUT_ID)
+    text = F.field_value(data, L.DEADLINE_INPUT_ID)
     if text == "":
         return None
     found = read_deadline(text, _today(settings))
@@ -400,10 +215,10 @@ def _finish_combined(
     due: Due | None,
 ) -> str:
     if not store.record_combined(item_id, outcome, title, due):
-        _send(http, event, _private(L.ALREADY_TEXT))
+        R.send_callback(http, event, R.private_reply(L.ALREADY_TEXT))
         return "already"
     recorded = store.approval(item_id)
-    _send(
+    R.send_callback(
         http,
         event,
         {"type": L.UPDATE_MESSAGE, "data": approved_message(record, verdict, item_id, recorded)},
@@ -422,13 +237,13 @@ def _form_reply(
     action: str,
 ) -> str:
     if action == L.FORM_ACTION:
-        return _submission(event, store, http, record, verdict, item_id)
+        return F.title_submission(event, store, http, record, verdict, item_id)
     found = store.answer(item_id)
     if found is None:
-        _send(http, event, {"type": L.DEFERRED_UPDATE})
+        R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
         return "ignored"
     if found.answer not in ("yes", "edit") or store.approval(item_id) is not None:
-        _send(http, event, _private(L.ALREADY_TEXT))
+        R.send_callback(http, event, R.private_reply(L.ALREADY_TEXT))
         return "already"
     return _task_submission(event, store, settings, http, record, verdict, item_id)
 
@@ -443,14 +258,14 @@ def _link(
     item_id: str,
 ) -> str:
     if post.card != "followup":
-        _send(http, event, {"type": L.DEFERRED_UPDATE})
+        R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
         return "ignored"
     if store.answer(item_id) is not None:
-        _send(http, event, _private(L.ALREADY_TEXT))
+        R.send_callback(http, event, R.private_reply(L.ALREADY_TEXT))
         return "already"
     store.record_answer(item_id, "link", "")
     task_title = store.approval(post.follows).title
-    _send(
+    R.send_callback(
         http,
         event,
         {
@@ -458,37 +273,6 @@ def _link(
             "data": answered_message(record, verdict, item_id, "link", "", task_title=task_title),
         },
     )
-    return "answered"
-
-
-def _first_answer(
-    event: dict[str, object],
-    store: Store,
-    http: httpx.Client,
-    record: Record,
-    verdict: Verdict,
-    item_id: str,
-    action: str,
-    task_title: str = "",
-) -> str:
-    if action == "mute" and record.sender == "":
-        _send(http, event, _private(L.NO_SENDER_TEXT))
-        return "no-sender"
-    if action == "edit" or (action == "yes" and _proposed(verdict) == ""):
-        _send(http, event, _form(record, verdict, item_id))
-        return "form"
-    if action == "yes":
-        title = _proposed(verdict)
-        store.record_answer(item_id, "yes", title)
-        reply = checkpoint2_message(record, verdict, item_id, title)
-    elif action == "notask":
-        store.record_answer(item_id, "notask", "")
-        reply = answered_message(record, verdict, item_id, action, "", task_title=task_title)
-    else:
-        store.set_sender_status(record.sender, "muted")
-        store.record_answer(item_id, "mute", "")
-        reply = answered_message(record, verdict, item_id, action, "", task_title=task_title)
-    _send(http, event, {"type": L.UPDATE_MESSAGE, "data": reply})
     return "answered"
 
 
@@ -503,7 +287,7 @@ def _second_answer(
     found: Answer,
 ) -> str:
     if action in ("yes", "edit"):
-        _send(
+        R.send_callback(
             http,
             event,
             {
@@ -513,13 +297,13 @@ def _second_answer(
         )
         return "again"
     if action in ("notask", "mute"):
-        _send(http, event, _private(L.ALREADY_TEXT))
+        R.send_callback(http, event, R.private_reply(L.ALREADY_TEXT))
         return "already"
     if action == "change":
-        _send(http, event, _task_form(item_id, found.title, verdict.due))
+        R.send_callback(http, event, _task_form(item_id, found.title, verdict.due))
         return "form"
     if action == "approve" and verdict.due is None:
-        _send(http, event, {"type": L.DEFERRED_UPDATE})
+        R.send_callback(http, event, {"type": L.DEFERRED_UPDATE})
         return "ignored"
     if action == "approve":
         return _decide(
@@ -603,13 +387,13 @@ def _task_submission(
     verdict: Verdict,
     item_id: str,
 ) -> str:
-    title = _accepted_title(_submitted_title(event["data"]))
+    title = F.accepted_title(F.submitted_title(event["data"]))
     if title is None:
-        _send(http, event, _private(L.BAD_TITLE_TEXT))
+        R.send_callback(http, event, R.private_reply(L.BAD_TITLE_TEXT))
         return "bad-title"
     due = _due_from_field(event["data"], settings)
     if due == "bad":
-        _send(http, event, _private(L.BAD_DEADLINE_TEXT))
+        R.send_callback(http, event, R.private_reply(L.BAD_DEADLINE_TEXT))
         return "bad-deadline"
     return _decide(event, store, http, record, verdict, item_id, "change", title, due, "approved")
 
@@ -632,18 +416,12 @@ def _decide(
     result: str,
 ) -> str:
     if not store.record_approval(item_id, outcome, title, due):
-        _send(http, event, _private(L.ALREADY_TEXT))
+        R.send_callback(http, event, R.private_reply(L.ALREADY_TEXT))
         return "already"
     recorded = store.approval(item_id)
-    _send(
+    R.send_callback(
         http,
         event,
         {"type": L.UPDATE_MESSAGE, "data": approved_message(record, verdict, item_id, recorded)},
     )
     return result
-
-
-def _accepted_title(title: str) -> str | None:
-    if title == "" or not is_plain(title, L.FORM_TITLE_LIMIT):
-        return None
-    return title

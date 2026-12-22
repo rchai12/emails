@@ -157,6 +157,18 @@ def test_without_an_owner_or_channel_nothing_is_sent(store: Store) -> None:
     assert discord.requests == []
 
 
+def test_a_press_for_an_unknown_or_expired_item_is_ignored(
+    store: Store, settings: Settings
+) -> None:
+    discord = FakeDiscord()
+    missing_item = "ffffffffffffffffffffffffffffffff"
+    before = len(discord.callbacks)
+    outcome, reply = answer(store, settings, discord, discord.press(f"mr:yes:{missing_item}"))
+    assert len(discord.callbacks) - before == 1
+    assert (outcome, reply) == ("ignored", {"type": 6})
+    assert store.answer(missing_item) is None
+
+
 def test_a_slash_command_is_left_for_later(store: Store, settings: Settings) -> None:
     discord = FakeDiscord()
     event = {**discord.press(f"mr:yes:{ITEM}"), "type": 2}

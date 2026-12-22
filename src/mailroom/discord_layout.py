@@ -4,7 +4,8 @@
 `<PREFIX>:<action>:<item id>`; Phase 1i reads it back, so the actions and the prefix never change.
 Email-derived text is shown only inside code blocks, where Discord renders no formatting, links or
 mentions. The escaping rule that makes a backtick unable to close the block lives in
-`mailroom.safe_text`.
+`mailroom.safe_text`. `ACTIONS` (Phase 4p) is the registration every emitted `custom_id` is checked
+against.
 """
 
 API_URL = "https://discord.com/api/v10"
@@ -246,3 +247,21 @@ FOLLOWUP_SECOND_ROW = (
     ("mute", "Mute sender", 4),
     ("trust", "Trust sender", 2),
 )
+
+# Phase 4p: the registration. Every custom_id a card or form emits carries one of these actions,
+# and the value is the interaction kind that may carry it: 3 a button press, 5 a form submit.
+ACTIONS: dict[str, int] = {
+    "full": 3,
+    "yes": 3,
+    "edit": 3,
+    "notask": 3,
+    "mute": 3,
+    "trust": 3,
+    "approve": 3,
+    "change": 3,
+    "nodeadline": 3,
+    "drop": 3,
+    "link": 3,
+    FORM_ACTION: 5,
+    TASK_FORM_ACTION: 5,
+}

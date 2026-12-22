@@ -354,3 +354,18 @@ One entry per phase, written by the coder, in the form `docs/phase-conventions.m
   - None
 - Follow-ups:
   - None
+
+## Phase 4p: Separate interaction dispatch and first answers (2026-12-21)
+- Tests: 1832 -> 1872 (given 40)
+- New public names: interaction_routing: KINDS, UNAVAILABLE, PRESS_ACTIONS, FORM_ACTIONS, routed,
+  is_text, addressable, well_formed, command_shape, form_shape, presser, pressed_action,
+  send_callback, segment, private_reply; interaction_first: proposed, offer_title, accepted_title,
+  submitted_title, field_value, title_form, title_submission, first_answer; discord_layout: ACTIONS
+- Changed files: 11 (interaction_routing.py, interaction_first.py, interactions.py,
+  discord_layout.py, test_interaction_routes.py, test_interaction_routing.py,
+  test_interaction_first.py, test_interactions.py, scripts/critical_modules.txt, docs/testing.md,
+  docs/roadmap.md)
+- Deviations:
+  - None
+- Follow-ups:
+  - None

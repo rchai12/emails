@@ -55,6 +55,9 @@ A bug here lets the service leak a secret or email text, act without approval, o
 - `alerts.py` (what is announced, once, without email text; Phase 1m)
 - `safe_text.py` (the fenced-code-block renderer and the Unicode plain-text check that model
   output and owner-typed titles are validated against; Phase 4o)
+- `interaction_routing.py` (the owner, channel, shape and registration gate, and the HTTP
+  callback; Phase 4p)
+- `interaction_first.py` (the checkpoint 1 answers and the title form; Phase 4p)
 
 ## Commands
 

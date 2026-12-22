@@ -8,6 +8,32 @@ Audit finding addressed: 9 (fake monolith and test discoverability).
 This phase changes **tests and documentation only**. No file under `src/mailroom/` is touched, no
 behaviour changes, no dependency, setting, schema, error message or CLI command is added or edited.
 
+## Revision 2026-12-22
+
+Written after the coder implemented the spec and stopped on two gaps, and after the owner answered
+five further questions. Nothing about the phase's purpose or scope changed; two acceptance criteria
+were unprovable as written and three of the eighteen folds were impossible as written.
+
+1. **AC3 could not pass, through no fault of the implementation.** `git diff -M10%` pairs one
+   deletion with at most one addition, so eight new modules can never all show as renames of one
+   deleted file, and copy similarity is measured against the 1348-line source, which puts the 32-line
+   `keychain.py` and the 44-line `model.py` under any sane threshold. AC3 is now a content-equality
+   check against `HEAD` (Q1-A).
+2. **AC14 was the spec's weakest check**, verified by reading a diff. It is now a per-fold
+   content-equality check of the same kind (Q2-A), and §9's spot-check caveat is withdrawn because a
+   command now does the work.
+3. **Three folds hit identifier collisions** that D5 does not permit: `now`, `store` and `NOW` for
+   alerts, `ENTRY` for reports-phase, `token_http` and `gmail` for token clients. Those three become
+   renames instead (Q3-A, names in Q4-A), so D5 holds absolutely — no identifier inside any moved
+   test changes anywhere in this phase. The inventory is now **15 folds and 13 renames**, still 28
+   rows, with D3 amended to say when a collision forces a rename (Q5-A).
+
+Sections 1, 3, 4, 5, 6, 7, 8 and 9 carry these changes. Sections 2 and the rest of §5 are unchanged.
+At the time of this revision the coder had completed the fakes split, 15 folds, 10 renames and the
+documentation updates in the working tree, uncommitted; the three colliding `_more` files and their
+destinations were untouched. The remaining work is the three renames, the two new checks and the
+`docs/progress.md` inventory.
+
 ## 1. Goal
 
 `tests/fakes.py` is a 1348-line monolith holding every fake for every outside system: the Keychain,
@@ -19,8 +45,8 @@ others hold a coherent behaviour that deserves a name.
 
 After this phase, `tests/fakes/` is a package with one module per outside system, re-exported by a
 facade so that every existing `from tests.fakes import ...` line keeps working byte-identically; the
-eighteen small overflow files are folded into the file they overflowed from; the ten substantial ones
-are renamed for the behaviour they actually cover; and the old-to-new mapping is written down in the
+fifteen small overflow files are folded into the file they overflowed from; the thirteen substantial
+or colliding ones are renamed for the behaviour they actually cover; and the mapping is written in the
 spec and in `docs/progress.md` so a reader of an older review can still find a file. For the owner
 nothing observable changes: the same 1896 tests collect and pass, no assertion moves or weakens, and
 the next provider's fake is a new file rather than another 300 lines in a shared one.
@@ -47,9 +73,9 @@ the next provider's fake is a new file rather than another 300 lines in a shared
 |---|---|---|
 | D1 | Facade shape (Q1-A) | `tests/fakes/` becomes a package whose `__init__.py` re-exports all eight fake names. Every existing importer and `tests/conftest.py` stay byte-identical; no importer is rewritten. |
 | D2 | Module boundaries (Q2-A) | Seven modules: `keychain.py`, `gmail.py`, `graph.py`, `model.py`, `discord_rest.py`, `discord_gateway.py`, `tasks.py`. `FakeGateway` and `FakeGatewayConnection` stay together. No `yahoo.py` stub. |
-| D3 | Fold-or-rename rule (Q3-A) | Fold a `_more` file into its same-stem home when it holds two or fewer test functions **or** the merged file stays under about 300 lines; otherwise rename it for its behaviour. Applied in §4: 18 folds, 10 renames. |
+| D3 | Fold-or-rename rule (Q3-A, amended 2026-12-22 by Q5-A) | Fold a `_more` file into its same-stem home when it holds two or fewer test functions **or** the merged file stays under about 300 lines, **and** the merge requires no identifier rename; otherwise rename it for its behaviour. Applied in §4: 15 folds, 13 renames. |
 | D4 | The "29th" file (Q3-A) | `glob tests/{unit,integration,e2e}/*_more.py` and `tests/**/*_more.py` both return exactly **28** files. The earlier count of 29 was a miscount; there is no unaccounted file, and §4's inventory is complete and closed. |
-| D5 | Test contents (Q4-A) | Bodies, function names, parametrisations and assertions move verbatim. Only module docstrings and import blocks are rewritten, with duplicate imports deduped. |
+| D5 | Test contents (Q4-A) | Bodies, function names, parametrisations and assertions move verbatim. Only module docstrings and import blocks are rewritten, with duplicate imports deduped. No exception: where a merge would have required renaming a fixture or constant, the file is renamed instead of folded (D3, and the three cases in §9). |
 | D6 | Sections (Q5-A) | `tests/sections.toml` is not edited. Pinned by AC: every tooling-section file still matches a `tooling` pattern, each section's case count from `scripts/check.py` is unchanged, and the collected total stays 1896. |
 | D7 | Inventory home (Q6-A) | §4's tables are authoritative; the `docs/progress.md` Phase 4s entry repeats every fold and rename as `old -> new`. No new document. |
 | D8 | Historical docs (Q7-A) | Update `docs/testing.md` (rules 3, 4 and 10), `docs/roadmap.md` and `docs/progress.md` only. |
@@ -84,15 +110,13 @@ Nothing else. No test file is edited for the fakes split: `git diff` must show n
 
 ### Rename and fold — the complete inventory
 
-Eighteen folds. Each `_more` file's cases are appended, verbatim and in their existing order, to the
+Fifteen folds. Each `_more` file's cases are appended, verbatim and in their existing order, to the
 end of the destination file; the `_more` file is deleted. "Lines" and "tests" are the current counts.
 
 | Old path | Lines | Tests | Folds into | Destination lines |
 |---|---|---|---|---|
 | `tests/integration/test_interactions_combined_more.py` | 43 | 1 | `tests/integration/test_interactions_combined.py` | 197 |
 | `tests/integration/test_gmail_sync_more.py` | 58 | 2 | `tests/integration/test_gmail_sync.py` | 329 |
-| `tests/integration/test_alerts_more.py` | 143 | 7 | `tests/integration/test_alerts.py` | 106 |
-| `tests/integration/test_token_clients_more.py` | 86 | 4 | `tests/integration/test_token_clients.py` | 104 |
 | `tests/integration/test_store_combined_more.py` | 30 | 1 | `tests/integration/test_store_combined.py` | 104 |
 | `tests/integration/test_interactions_second_more.py` | 41 | 1 | `tests/integration/test_interactions_second.py` | 270 |
 | `tests/integration/test_store_posts_more.py` | 8 | 1 | `tests/integration/test_store_posts.py` | 144 |
@@ -103,13 +127,14 @@ end of the destination file; the `_more` file is deleted. "Lines" and "tests" ar
 | `tests/integration/test_outlook_login_more.py` | 12 | 1 | `tests/integration/test_outlook_login.py` | 274 |
 | `tests/integration/test_outlook_sync_more.py` | 52 | 1 | `tests/integration/test_outlook_sync.py` | 227 |
 | `tests/unit/test_config_extractor_more.py` | 28 | 3 | `tests/unit/test_config_extractor.py` | 46 |
-| `tests/unit/test_reports_phase_more.py` | 66 | 5 | `tests/unit/test_reports_phase.py` | 47 |
 | `tests/unit/test_checkpoint_second_more.py` | 12 | 1 | `tests/unit/test_checkpoint_second.py` | 156 |
 | `tests/unit/test_sender_auth_outlook_more.py` | 11 | 1 | `tests/unit/test_sender_auth_outlook.py` | 112 |
 | `tests/unit/test_sender_auth_more.py` | 55 | 3 | `tests/unit/test_sender_auth.py` | 155 |
 
-Ten renames. `git mv` each one; the only edit inside is its module docstring (and a dedupe of
-imports is not needed, since nothing merges).
+Thirteen renames. `git mv` each one; the only edit inside is its module docstring (and a dedupe of
+imports is not needed, since nothing merges). The last three are renamed rather than folded because
+the merge would have collided with an identifier in the destination (§9 names them); their new names
+are behaviour names, not overflow labels, and each marks a real split of subject.
 
 | Old path | New path | Lines | Tests | Why this name |
 |---|---|---|---|---|
@@ -123,9 +148,16 @@ imports is not needed, since nothing merges).
 | `tests/integration/test_service_more.py` | `tests/integration/test_service_errors.py` | 165 | 5 | round and listener failures |
 | `tests/unit/test_mime_more.py` | `tests/unit/test_mime_unreadable.py` | 140 | 10 | unreadable headers and bodies |
 | `tests/unit/test_reports_more.py` | `tests/unit/test_reports_parsing.py` | 234 | 18 | review and progress parsing |
+| `tests/integration/test_alerts_more.py` | `tests/integration/test_alerts_posting.py` | 143 | 7 | `post_alerts` and the round's delivery failures, where `test_alerts.py` covers `track`/`notice` queuing |
+| `tests/unit/test_reports_phase_more.py` | `tests/unit/test_reports_phase_matching.py` | 66 | 5 | phase-id matching edges, where `test_reports_phase.py` covers the spec-and-entry pair |
+| `tests/integration/test_token_clients_more.py` | `tests/integration/test_token_clients_refusals.py` | 86 | 4 | what the token session refuses to send |
 
-Totals: 28 `_more` files in, 0 out; 18 destinations grow, 10 files are renamed. All ten new names are
-new paths: `glob` confirms none of them exists today.
+Totals: 28 `_more` files in, 0 out; 15 destinations grow, 13 files are renamed. All thirteen new
+paths are new: `glob` confirms none of them exists today.
+`tests/unit/test_reports_phase_matching.py` keeps the `test_reports` prefix, so `tests/sections.toml`
+stays unedited and the `tooling` tally is unchanged (D6, AC13). The three late renames keep the
+directory their `_more` file is in: `test_alerts_posting.py` and `test_token_clients_refusals.py` in
+`tests/integration/`, `test_reports_phase_matching.py` in `tests/unit/`.
 
 ### Modify — documentation
 
@@ -235,8 +267,9 @@ The `docs/progress.md` entry follows the 4r house style (`docs/progress.md:392-4
 Organize fakes and behavior tests (YYYY-MM-DD)`, then `- Tests:`, `- New public names:`,
 `- Changed files:`, `- Deviations:`, `- Follow-ups:`, each with `  - ` sub-bullets. `New public
 names:` lists `tests.fakes` as a package with its seven modules (no `mailroom` name is added).
-`Changed files:` carries all 28 `old -> new` lines (18 folds as `old -> destination`, 10 as
-`old -> new path`), which is the permanent inventory D7 requires.
+`Changed files:` carries all 28 `old -> new` lines (15 folds as `old -> destination`, 13 as
+`old -> new path`), which is the permanent inventory D7 requires. `Deviations:` records that three
+planned folds became renames, naming the colliding identifiers.
 
 ## 6. Data flow
 
@@ -271,9 +304,10 @@ level under its layer folder — none does.
 2. Write `__init__.py`'s final content from §5 and fix each module's import block.
 3. `.venv/bin/python -m pytest -q` — the whole suite must pass with zero test-file edits. If an
    import is wrong, fix the fakes module, never a test.
-4. Fold the eighteen files: for each, append its cases verbatim to the destination, merge the import
-   blocks (dedupe, keep isort order), delete the `_more` file, run that destination's file alone.
-5. `git mv` the ten renames and rewrite only their module docstrings.
+4. Fold the fifteen files: for each, append its cases verbatim to the destination, merge the import
+   blocks (dedupe, keep isort order), delete the `_more` file, run that destination's file alone. If
+   a merge would need an identifier renamed, stop and treat the file as a rename instead (D3).
+5. `git mv` the thirteen renames and rewrite only their module docstrings.
 6. Update `docs/testing.md`, `docs/roadmap.md` and `docs/progress.md`.
 7. `.venv/bin/python scripts/check.py`.
 
@@ -287,6 +321,13 @@ in both `test_interactions_more.py` and `test_commands_more.py`;
 and D5 holds: not one test function is renamed. No `_more` case name collides with a name already in
 its own destination file.
 
+**Identifier collisions are a different matter, and are resolved by not folding.** Three `_more`
+files share a fixture or constant *name*, with a different body, with their intended destination
+(§9). Appending their cases would have forced a rename inside a moved test, which D5 forbids, so
+those three are renamed instead (D3). After that, every one of the fifteen folds appends into a file
+whose module-level names it does not touch, which is exactly the property AC14's per-fold check
+measures.
+
 ## 7. Tests
 
 No test is added. The suite is the subject, and the existing 1896 cases are the acceptance set:
@@ -294,8 +335,8 @@ they must all still collect and pass, unmodified apart from their file and impor
 
 | Layer | What this phase does to it |
 |---|---|
-| `tests/unit/` | 7 `_more` files resolved: 5 folds, 2 renames (`test_mime_unreadable.py`, `test_reports_parsing.py`). No case edited. |
-| `tests/integration/` | 21 `_more` files resolved: 13 folds, 8 renames. No case edited. |
+| `tests/unit/` | 7 `_more` files resolved: 4 folds, 3 renames (`test_mime_unreadable.py`, `test_reports_parsing.py`, `test_reports_phase_matching.py`). No case edited. |
+| `tests/integration/` | 21 `_more` files resolved: 11 folds, 10 renames. No case edited. |
 | `tests/e2e/` | Untouched (still empty; 4t/6b). |
 | `tests/conftest.py` | Untouched — its network block, keyring block and `MAILROOM_*` isolation stay as they are, so every test stays offline. |
 | `tests/support.py` | Untouched. |
@@ -305,6 +346,9 @@ Checks the coder runs beyond the gate:
 - `.venv/bin/python -m pytest -q` after step 3 and after each fold, to localise a break.
 - `.venv/bin/python scripts/check.py --section tooling` before and after, to compare the tooling
   tally directly.
+- The AC3 and AC14 comparisons, which read the pre-phase files from `HEAD` and therefore must run
+  **before** the commit; they are the proof that bodies and cases moved verbatim, so run them before
+  asking for verification, not after.
 - Before touching anything, record the baseline: the collected total (1896) and
   `grep -rho "^def test_[a-z0-9_]*" tests/unit tests/integration | sort | uniq -c`. The same two
   commands must give the same output at the end. Write the baseline under
@@ -323,9 +367,27 @@ between files.
    `FakeGmail` in `gmail.py`, `FakeGraph` in `graph.py`, `FakeOllama` in `model.py`, `FakeDiscord` in
    `discord_rest.py`, `FakeGateway` and `FakeGatewayConnection` in `discord_gateway.py`,
    `FakeTasksApp` in `tasks.py`.
-3. **AC3** — The class bodies moved verbatim: `git diff -M10% --stat` reports the eight new modules
-   as renames or copies of `tests/fakes.py`, and `git diff -M10%` shows no changed line inside any
-   `class Fake...` body — only import blocks, module docstrings and the facade differ.
+3. **AC3** — The class bodies moved verbatim, proved by content equality against `HEAD` rather than
+   by a similarity score. Everything before the first top-level `class` in each module is header
+   (docstring and imports) and `tests/fakes.py` had no module-level constant, so the classes are the
+   whole remainder. Run this while `tests/fakes.py` is still at `HEAD`, before the commit; it must
+   print nothing:
+   ```zsh
+   T=/private/var/folders/2d/386g2_8d69915k8_pvkhdq3c0000gn/T/opencode
+   git show HEAD:tests/fakes.py | grep -n "^class "
+   git show HEAD:tests/fakes.py | awk '/^class /{f=1} f' > "$T/fakes-before.txt"
+   for m in keychain gmail model discord_rest discord_gateway tasks graph; do
+     awk '/^class /{f=1} f' "tests/fakes/$m.py"
+   done > "$T/fakes-after.txt"
+   diff -B "$T/fakes-before.txt" "$T/fakes-after.txt"
+   ```
+   The `for` list is the original definition order and must equal the order the first command prints:
+   `FakeKeychain`, `FakeGmail`, `FakeOllama`, `FakeDiscord`, `FakeGateway`, `FakeGatewayConnection`,
+   `FakeTasksApp`, `FakeGraph` (source lines 16, 50, 342, 388, 738, 808, 914, 1044). If `HEAD`
+   disagrees, reorder the list to match `HEAD` and say so; do not reorder the classes inside a
+   module. `-B` is there for one reason only: the two blank lines that separated classes in the
+   monolith become file boundaries. Any other difference is a failure, and the fix is the fakes
+   module, never the comparison.
 4. **AC4** — `tests/fakes/__init__.py` is exactly §5's content: a module docstring of at most 100
    characters, seven `from tests.fakes.<module> import` lines in alphabetical order, an `__all__`
    with the eight names, no `as` alias and no `# noqa`. It defines no class and no function.
@@ -341,12 +403,17 @@ between files.
    wrong, and `.venv/bin/python -m ruff check tests/` reports no `F401`.
 8. **AC8** — No `_more` file is left anywhere: `ls tests/**/*_more.py` finds nothing, and
    `grep -rn "_more" tests/` returns nothing.
-9. **AC9** — All eighteen folds landed: each destination file in §4's fold table contains every test
+9. **AC9** — All fifteen folds landed: each destination file in §4's fold table contains every test
    function name listed for its `_more` file (verify by grepping each name in its destination), and
-   each of the eighteen `_more` paths is gone from `git ls-files`.
-10. **AC10** — All ten renames landed under exactly the names in §4's rename table, and `git diff -M`
-    detects each as a rename whose only changed hunk is its module docstring: no `assert`, no
-    `def test_`, no `@pytest.mark.parametrize` line appears as changed in those ten files.
+   each of the fifteen `_more` paths is gone from `git ls-files`.
+10. **AC10** — All thirteen renames landed under exactly the names in §4's rename table, in the
+    directory each `_more` file was in, and `git diff -M` detects each as a rename whose only changed
+    hunk is its module docstring: no `assert`, no `def test_`, no `@pytest.mark.parametrize` line
+    appears as changed in those thirteen files. In particular `tests/integration/test_alerts.py`,
+    `tests/unit/test_reports_phase.py` and `tests/integration/test_token_clients.py` — the three
+    destinations whose folds became renames — are byte-identical to `HEAD`
+    (`git diff -- tests/integration/test_alerts.py tests/unit/test_reports_phase.py
+    tests/integration/test_token_clients.py` is empty).
 11. **AC11** — No case was lost, duplicated or renamed:
     `grep -rho "^def test_[a-z0-9_]*" tests/unit tests/integration | sort | uniq -c` gives output
     identical to the baseline taken before the phase, including the three duplicated names, which
@@ -357,9 +424,26 @@ between files.
     (`git diff -- tests/sections.toml` is empty), `tests/unit/test_reports_parsing.py` and
     `tests/unit/test_reports_phase.py` both match `unit/test_reports*.py`, and the per-section case
     counts `scripts/check.py` prints are the same before and after.
-14. **AC14** — No assertion is dropped or weakened: across the whole diff of `tests/unit` and
-    `tests/integration`, every `+` line containing `assert` has an identical `-` counterpart in the
-    file the case came from, and the count of `assert` occurrences under `tests/` is unchanged.
+14. **AC14** — No assertion is dropped or weakened, proved per fold by content equality against
+    `HEAD` rather than by reading the diff. For each of the fifteen folds, the old file's cases must
+    appear verbatim as the tail of its destination. Run this while the old paths are still at `HEAD`,
+    before the commit; every iteration must print nothing but its own heading:
+    ```zsh
+    T=/private/var/folders/2d/386g2_8d69915k8_pvkhdq3c0000gn/T/opencode
+    while read -r old new; do
+      echo "== $old"
+      git show "HEAD:$old" | awk '/^def test_/{f=1} f' > "$T/fold-before.txt"
+      tail -n "$(wc -l < "$T/fold-before.txt")" "$new" > "$T/fold-after.txt"
+      diff -B "$T/fold-before.txt" "$T/fold-after.txt"
+    done < "$T/folds.txt"
+    ```
+    where `$T/folds.txt` holds the fifteen `old new` pairs of §4's fold table, one per line. `awk`
+    starts at the first line beginning `def test_`, so the old file's docstring, imports and any
+    module-level constant or fixture are excluded — those merge into the destination's header, and
+    AC9 plus the suite itself cover them. Starting there is deliberate: a `@pytest.mark.parametrize`
+    decorator above the first moved case is simply outside the compared window on both sides, and the
+    remaining lines still align exactly. As a cross-check, the count of `assert` occurrences under
+    `tests/` is unchanged from the baseline.
 15. **AC15** — Nothing under `src/` changed: `git diff --name-only src/ scripts/ pyproject.toml` is
     empty, so `scripts/critical_modules.txt`, `scripts/check.py` and the dependency set are untouched.
 16. **AC16** — Tests stay offline and synthetic: `tests/conftest.py` is unchanged, no new network
@@ -391,8 +475,8 @@ between files.
   is expected to be a non-event; if it is not, the symptom is a collection-time `ModuleNotFoundError`
   at step 3 of §6, before any test file has been touched, and the fix is an `__init__.py` question
   for `@spec`, not an import rewrite by the coder.
-- **Fold destinations grow.** `test_alerts.py` goes from 106 to about 240 lines and
-  `test_commands.py` from 150 to about 265. That is the point of the row, but it means the 300-line
+- **Fold destinations grow.** `test_commands.py` goes from 150 to about 265 lines and
+  `test_gmail_sync.py` from 329 to about 377. That is the point of the row, but it means the 300-line
   figure in D3 is a judgement, not a measured limit: nothing in `scripts/check.py` enforces a file
   length, so a future file can drift past it unnoticed.
 - **`test_extractor_validation.py` was the borderline call.** At 109 lines and 12 cases its merged
@@ -404,11 +488,28 @@ between files.
   longer exists. Nothing fails — `reports.py` parses only the `given n` counts in `docs/progress.md`
   and no check compares a historical file list to the tree — and §4 plus the progress entry are the
   map. **Open:** whether the verifier's own report should cite new paths only (it should).
-- **AC14 is the weakest machine check in this spec.** "No assertion weakened" is verified by reading
-  the diff, not by a command: a moved case that silently lost a line would still collect and pass.
-  AC11's name census and AC12's 1896 catch a lost or duplicated *case*, not an edited *body*. The
-  verifier should spot-check at least the three duplicate-name pairs and the two largest folds
-  (`test_alerts_more.py`, `test_commands_more.py`) line by line.
+- **Three planned folds became renames because of identifier collisions** (Revision 2026-12-22, D3,
+  D5). A later phase that reconsiders them must rename an identifier inside a moved test, which is
+  why they are recorded here by name:
+  - `tests/integration/test_alerts_more.py` → `test_alerts_posting.py`: `now` is a fixture returning
+    `None` that pins `clock.now` (`test_alerts_more.py:33-35`) against one returning a mutable
+    `Clock` the destination's seven cases advance (`test_alerts.py:23-27`); `store` queues an alert
+    and fixes ids (`:38-43`) against a plain `open_store` (`test_alerts.py:30-33`); and `NOW` is
+    *defined* in the destination (`test_alerts.py:11`) but *imported* from
+    `tests/integration/test_service_alerts.py` in the moved file (`:17`).
+  - `tests/unit/test_reports_phase_more.py` → `test_reports_phase_matching.py`: `ENTRY` is
+    `## Phase 5: routing` with `- Tests: 1 -> 2 (given 1)` (`:7-15`) against `## Phase 5a: routing`
+    with `- Tests: 423 -> 460 (given 37)` (`test_reports_phase.py:7-15`).
+  - `tests/integration/test_token_clients_more.py` → `test_token_clients_refusals.py`: `token_http`
+    is the real module (`:6`, used as `token_http.TokenSession` at `:54` and `:75`) against a fixture
+    of that name in the destination (`test_token_clients.py:19-21`), so a fold would not merely read
+    oddly — the name would resolve to the fixture object and raise `AttributeError`. `gmail` is the
+    `FakeGmail` fixture in the moved file (`:11`) against `mailroom.gmail` in the destination
+    (`:8`), which already aliases the same fixture as `gmail_fake` (`:11`).
+- **The verbatim checks depend on `HEAD`.** AC3 and AC14 read the pre-phase files with `git show`,
+  so both must run before the commit and neither can be re-run afterwards from the same reference.
+  If verification happens after a commit, the verifier substitutes that commit's parent
+  (`git show <commit>^:tests/fakes.py`) and says so; nothing else about the criteria changes.
 - **Open, deferred again to Phase 4t:** the `_slash`-versus-press refusal asymmetry (4p §9, 4q §9,
   4r §9) — which still needs the owner's decision about which way it should go — and a table-driven
   `_handle` dispatch (4q §9, `docs/specs/phase-04q-separate-deadline-and-follow-up-decisions.md:767-769`).

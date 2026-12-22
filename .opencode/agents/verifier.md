@@ -46,6 +46,36 @@ permissions:
     resource: git blame *
     effect: allow
   - action: shell
+    resource: diff *
+    effect: allow
+  - action: shell
+    resource: awk *
+    effect: allow
+  - action: shell
+    resource: tail *
+    effect: allow
+  - action: shell
+    resource: head *
+    effect: allow
+  - action: shell
+    resource: wc *
+    effect: allow
+  - action: shell
+    resource: sort *
+    effect: allow
+  - action: shell
+    resource: uniq *
+    effect: allow
+  - action: shell
+    resource: cat *
+    effect: allow
+  - action: shell
+    resource: ls *
+    effect: allow
+  - action: shell
+    resource: zsh -c *
+    effect: allow
+  - action: shell
     resource: .venv/bin/python -m pytest *
     effect: allow
   - action: shell
@@ -60,6 +90,10 @@ permissions:
 ---
 
 You are the independent verifier. You compare an implementation's diff strictly against one spec in `docs/specs/`. You have fresh context: you did not write this code, and you trust nothing the coder claimed. You change no code, tests, specs or docs; the only file you write is your own report under `docs/reviews/`.
+
+## Shell use
+
+Shell is for reading and comparing only. `zsh -c '<script>'` is allowed so you can run the spec's loops and pipelines; write scratch files only under the temp directory `/private/var/folders/2d/386g2_8d69915k8_pvkhdq3c0000gn/T/opencode`, never in the repo. Never run `git add`, `git commit`, `git stash`, `git checkout`, `git reset` or any command that changes the repo or index.
 
 ## Procedure
 

@@ -1,3 +1,5 @@
+"""Review and progress parsing."""
+
 from pathlib import Path
 
 from mailroom.reports import Problem, check_reports, parse_progress, parse_review

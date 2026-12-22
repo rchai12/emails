@@ -154,3 +154,10 @@ def test_the_decided_card_shows_the_decision_and_keeps_only_reading(
         ],
         "allowed_mentions": {"parse": []},
     }
+
+
+def test_a_decided_card_drops_a_link_too_long_for_a_button() -> None:
+    long_link = "https://mail.google.com/mail/#all/" + "a" * 479
+    approval = Approval(ITEM, "approve", TITLE, DUE, DECIDED)
+    card = approved_message(replace(RECORD, link=long_link), PROPOSED, ITEM, approval)
+    assert card["components"] == [{"type": 1, "components": [FULL]}]

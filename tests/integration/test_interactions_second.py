@@ -268,3 +268,12 @@ def test_a_checkpoint_2_press_from_anyone_else_changes_nothing(
     event = discord.press(f"mr:{action}:{ITEM}", user_id="555555555555555555")
     assert answer(store, settings, discord, event) == ("ignored", IGNORED)
     assert store.approval(ITEM) is None
+
+
+def test_a_decision_another_writer_already_stored_is_refused(
+    store: Store, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    press(store, settings, "yes")
+    monkeypatch.setattr(store, "record_approval", lambda *_args, **_kwargs: False)
+    assert press(store, settings, "nodeadline") == ("already", ALREADY)
+    assert store.approval(ITEM) is None

@@ -15,14 +15,14 @@ Applies to every phase. Phase specs list the specific tests; this file sets the 
 
 1. **Synthetic data only** (`AGENTS.md` rule 2). Test emails are invented, never copied from a mailbox.
 2. **No network.** `tests/conftest.py` blocks every connection and name lookup that is not to 127.0.0.1, ::1, localhost or a Unix socket. A test that needs an HTTP answer starts its own server on 127.0.0.1.
-3. **No real Keychain.** `tests/conftest.py` replaces the keyring backend with one that fails on every call, so a test that forgets the fake fails instead of reading a real secret. A test that needs secrets takes the `fake_keychain` fixture (`tests/fakes.py`) and fills `fake_keychain.secrets`.
-4. **No real mail provider, model, Discord or tasks app.** Each gets a fake in `tests/fakes.py` in the phase that first needs it, checked against the real system's documented request and response shapes. Behaviour that depends on the real model is measured by the evaluation, not asserted in tests.
+3. **No real Keychain.** `tests/conftest.py` replaces the keyring backend with one that fails on every call, so a test that forgets the fake fails instead of reading a real secret. A test that needs secrets takes the `fake_keychain` fixture (`tests/fakes/keychain.py`) and fills `fake_keychain.secrets`.
+4. **No real mail provider, model, Discord or tasks app.** Each gets a fake in the `tests/fakes/` package in the phase that first needs it, one module per outside system and one per mail provider, checked against the real system's documented request and response shapes. Behaviour that depends on the real model is measured by the evaluation, not asserted in tests.
 5. **Deterministic**: no dependence on today's date, the machine's time zone, dict or file-system order, or randomness. Time comes from replacing `mailroom.clock.now`, ids from replacing `mailroom.ids.new_id` (`tests/support.py` has `fixed_times` and `fixed_ids`).
 6. **Isolated settings.** `tests/conftest.py` removes every `MAILROOM_*` variable from the environment, sets `HOME` to a fresh temporary folder, and sets `MAILROOM_DATA_DIR` to another, for each test. A phase that adds a setting adds nothing here: the prefix covers it.
 7. **Every bug fix adds a test** that fails before the fix.
 8. **Coverage**: branch coverage on every run, overall at least 90%. Every line and branch of each critical module is covered; `scripts/check.py` checks it.
 9. **Expected values are literal**: whole lines, whole messages and whole rows written out, never built by the code under test or by `str.format`.
-10. Tests for a module live in the matching layer folder, named `test_<module>.py`. Shared helpers live in `tests/support.py`; fakes live in `tests/fakes.py`, which imports nothing from `mailroom`.
+10. Tests for a module live in the matching layer folder, named `test_<module>.py`; a file that covers one behaviour rather than one module is named for that behaviour, never `_more`. Shared helpers live in `tests/support.py`; fakes live in the `tests/fakes/` package, whose `__init__.py` re-exports every fake and which imports nothing from `mailroom`.
 
 ## Critical modules
 

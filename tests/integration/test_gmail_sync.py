@@ -16,7 +16,7 @@ from mailroom.gmail_sync import (
     sync_gmail,
 )
 from mailroom.mime import parse_message
-from mailroom.record import Envelope
+from mailroom.record import Envelope, Record
 from mailroom.store import Store, SyncState, open_store
 from tests.fakes import FakeGmail, FakeKeychain
 
@@ -327,3 +327,27 @@ def test_an_error_stops_the_sync_and_keeps_the_bookmark(
         sync(gmail, store)
     assert store.sync_state("gmail", "personal") == state
     assert store.get("gmail", "personal/m1") is None
+
+
+def test_a_missing_profile_is_unavailable(gmail: FakeGmail, store: Store) -> None:
+    gmail.failures.append(httpx.Response(404))
+    with pytest.raises(GmailUnavailable) as caught:
+        sync(gmail, store)
+    assert str(caught.value) == "gmail unavailable: personal (404)"
+    assert not isinstance(caught.value, MessageGone)
+    assert store.sync_state("gmail", "personal") is None
+
+
+def test_a_message_the_store_did_not_add_is_omitted(
+    gmail: FakeGmail, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deliver(gmail, 1)
+    original = store.add
+
+    def decline(record: Record) -> bool:
+        assert original(record) is True
+        return False
+
+    monkeypatch.setattr(store, "add", decline)
+    assert sync_gmail(client_for(gmail), store).stored == ()
+    assert store.get("gmail", "personal/m1") is not None

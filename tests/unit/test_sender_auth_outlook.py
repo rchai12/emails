@@ -110,3 +110,8 @@ def test_outlook_mail_without_a_sender_domain_is_not_verified() -> None:
         OUTLOOK, sender="", authentication_results=(header(SPF, DKIM, DMARC, COMPAUTH),)
     )
     assert verified(record) is False
+
+
+def test_an_unclosed_comment_is_not_verified() -> None:
+    header = f"{SPF}; {DKIM}; {DMARC}; {COMPAUTH} (cut off"
+    assert verified(replace(OUTLOOK, authentication_results=(header,))) is False

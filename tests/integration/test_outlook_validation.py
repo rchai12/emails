@@ -1,4 +1,4 @@
-"""Behaviours the main Graph tests leave unvisited: repeats, raw-body failures, odd tokens."""
+"""Message, delta and token validation for Outlook."""
 
 from datetime import UTC, datetime
 

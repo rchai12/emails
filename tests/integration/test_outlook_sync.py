@@ -11,6 +11,7 @@ from mailroom.config import get_settings
 from mailroom.gmail_sync import SyncResult
 from mailroom.outlook import OutlookAuthError, OutlookClient, OutlookUnavailable
 from mailroom.outlook_sync import INBOX_LINK, sync_outlook
+from mailroom.record import Record
 from mailroom.store import Store, SyncState, open_store
 from tests.fakes import FakeGraph, FakeKeychain
 
@@ -225,3 +226,21 @@ def test_a_message_whose_thread_cannot_be_stored_is_skipped(graph: FakeGraph, st
     deliver(graph, 1, conversation_id="conversation 1")
     deliver(graph, 2)
     assert sync(graph, store).stored == ("live/AAMk2=",)
+
+
+def test_a_message_the_store_did_not_add_is_omitted(
+    graph: FakeGraph, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deliver(graph, 1)
+    original = store.add
+
+    def decline(record: Record) -> bool:
+        assert original(record) is True
+        return False
+
+    monkeypatch.setattr(store, "add", decline)
+    result = sync(graph, store)
+    assert result.stored == ()
+    assert result.kind == "first"
+    assert store.get("outlook", "live/AAMk1=") is not None
+    assert store.sync_state("outlook", "live") is not None

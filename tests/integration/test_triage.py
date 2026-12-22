@@ -9,7 +9,7 @@ from mailroom.config import Settings, get_settings
 from mailroom.extractor import Deadline, Extraction, ModelUnavailable
 from mailroom.record import Record
 from mailroom.store import Due, Store, StoredTriage, Verdict, open_store
-from mailroom.triage import triage_message
+from mailroom.triage import rank, triage_message
 from tests.fakes import FakeOllama
 from tests.support import fixed_times
 
@@ -196,3 +196,7 @@ def test_a_message_whose_text_is_cleared_is_not_triaged(
         assert verdict is None
         assert fake.requests == []
         assert store.triage("gmail", "m1") is None
+
+
+def test_an_empty_list_ranks_as_an_empty_list() -> None:
+    assert rank([]) == []

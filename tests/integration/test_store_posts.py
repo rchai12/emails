@@ -142,3 +142,9 @@ def test_queued_posts_survive_reopening_and_text_clearing(
     with open_store(get_settings()) as store:
         assert store.clear_expired_text() == 1
         assert [post.item_id for post in store.pending_posts()] == ["item-1"]
+
+
+def test_an_empty_database_has_no_posts() -> None:
+    with open_store(get_settings()) as store:
+        assert store.pending_posts() == ()
+        assert store.post("yahoo", "missing") is None

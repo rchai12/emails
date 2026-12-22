@@ -1,3 +1,5 @@
+"""Unreadable headers and bodies."""
+
 import inspect
 from datetime import UTC, datetime
 from email.message import EmailMessage

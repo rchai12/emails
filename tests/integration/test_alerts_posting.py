@@ -1,4 +1,4 @@
-"""Coverage for alert edges the given tests leave closed."""
+"""`post_alerts` and the round's delivery failures."""
 
 from collections.abc import Iterator
 from datetime import timedelta

@@ -1,3 +1,5 @@
+"""Refused, empty and late answers at checkpoint 1."""
+
 from dataclasses import replace
 
 import httpx

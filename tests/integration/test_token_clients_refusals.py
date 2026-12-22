@@ -1,4 +1,4 @@
-"""Token session edges the given tests leave open: dot segments, a missing secret, headers."""
+"""What the token session refuses to send."""
 
 import httpx
 import pytest

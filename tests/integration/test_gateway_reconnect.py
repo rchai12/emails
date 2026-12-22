@@ -1,4 +1,4 @@
-"""Coverage for Gateway edges the given tests leave closed."""
+"""The Gateway connection: closes, resumes, backoff, and a fatal stop."""
 
 from collections.abc import Iterator
 

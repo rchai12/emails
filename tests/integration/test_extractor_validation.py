@@ -1,3 +1,5 @@
+"""What model output the extractor refuses."""
+
 from datetime import date
 
 import httpx

@@ -1,3 +1,5 @@
+"""Gmail sign-in: the callback server and its HTTP client."""
+
 import threading
 
 import httpx

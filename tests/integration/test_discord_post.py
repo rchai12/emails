@@ -8,7 +8,7 @@ import pytest
 
 from mailroom.checkpoint import checkpoint_message
 from mailroom.config import Settings, get_settings
-from mailroom.discord_post import DiscordUnavailable, post_pending
+from mailroom.discord_post import DiscordUnavailable, open_discord_http, post_pending
 from mailroom.keychain import SecretMissing
 from mailroom.record import Record
 from mailroom.send_loop import PostReport
@@ -160,3 +160,30 @@ def test_a_missing_token_sends_nothing(
         run(store, settings, discord)
     assert discord.requests == []
     assert len(store.pending_posts()) == 2
+
+
+def test_open_discord_http_ignores_proxy_settings_and_times_out() -> None:
+    client = open_discord_http()
+    assert client.timeout == httpx.Timeout(30.0)
+    assert client.trust_env is False
+    assert client.follow_redirects is False
+    client.close()
+
+
+def test_a_reply_that_is_not_json_stops_as_a_bad_response(
+    store: Store, settings: Settings, discord: FakeDiscord
+) -> None:
+    discord.failures.append(httpx.Response(200, text="not json"))
+    report = run(store, settings, discord)
+    assert report == PostReport(posted=0, waiting=2, stopped="response")
+    assert "not json" not in str(report)
+    assert [post.item_id for post in store.pending_posts()] == [ITEM_1, ITEM_2]
+
+
+def test_a_401_leaves_every_post_queued(
+    store: Store, settings: Settings, discord: FakeDiscord
+) -> None:
+    discord.failures.append(httpx.Response(401, json={"message": "401: Unauthorized", "code": 0}))
+    assert run(store, settings, discord) == PostReport(posted=0, waiting=2, stopped="401")
+    assert [post.item_id for post in store.pending_posts()] == [ITEM_1, ITEM_2]
+    assert len(discord.requests) == 1

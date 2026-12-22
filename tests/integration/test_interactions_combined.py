@@ -195,3 +195,11 @@ def test_a_checkpoint_1_card_keeps_working_as_before(
         assert press(store, settings, "approve") == ("ignored", IGNORED)
         assert press(store, settings, "yes")[0] == "answered"
         assert store.approval(ITEM) is None
+
+
+def test_a_combined_decision_another_writer_already_stored_is_refused(
+    store: Store, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "record_combined", lambda *_args, **_kwargs: False)
+    assert press(store, settings, "approve") == ("already", ALREADY)
+    assert (store.answer(ITEM), store.approval(ITEM)) == (None, None)

@@ -16,6 +16,7 @@ from mailroom.outlook_login import (
     consent_url,
     exchange_code,
     login,
+    new_http,
 )
 from tests.fakes import FakeGraph, FakeKeychain
 from tests.integration.test_gmail_login import asker, visiting
@@ -272,3 +273,10 @@ def test_the_command_reports_a_failure_and_exits_1(
     assert result.exit_code == 1
     assert result.output.splitlines()[-1] == "outlook login cancelled: live"
     assert fake_keychain.writes == []
+
+
+def test_new_http_ignores_proxy_settings_and_times_out() -> None:
+    client = new_http()
+    assert client.timeout == httpx.Timeout(30.0)
+    assert client.trust_env is False
+    assert client.follow_redirects is False

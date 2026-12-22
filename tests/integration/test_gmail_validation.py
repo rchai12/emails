@@ -1,3 +1,5 @@
+"""Fetch and history reply validation for Gmail."""
+
 from datetime import UTC, datetime
 
 import httpx

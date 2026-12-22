@@ -1,3 +1,4 @@
+import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
@@ -261,3 +262,25 @@ def test_untriaged_lists_messages_with_text_and_no_verdict_oldest_first(
     )
     assert store.clear_expired_text() == 2
     assert store.untriaged() == (("gmail", "b"), ("yahoo", "a"), ("gmail", "late"))
+
+
+def test_an_inconsistent_verdict_is_refused(store: Store) -> None:
+    store.add(RECORD)
+    broken = Verdict(outcome="dropped", trusted=False, verified=False, bulk=False, notify=True)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.save_triage("gmail", "m1", broken)
+    assert store.triage("gmail", "m1") is None
+    assert store.untriaged() == (("gmail", "m1"),)
+
+
+def test_untriaged_is_empty_when_nothing_is_stored(store: Store) -> None:
+    assert store.untriaged() == ()
+
+
+def test_a_verdict_is_kept_under_its_own_provider(store: Store) -> None:
+    store.add(RECORD)
+    assert store.save_triage("gmail", "m1", EXTRACTED) is True
+    assert store.triage("yahoo", "m1") is None
+    found = store.triage("gmail", "m1")
+    assert found is not None
+    assert found.verdict == EXTRACTED

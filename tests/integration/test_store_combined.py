@@ -102,3 +102,9 @@ def test_a_version_9_database_gains_the_card_column_unset(tmp_path: Path) -> Non
         assert connection.execute("PRAGMA user_version").fetchone() == (13,)
     finally:
         connection.close()
+
+
+def test_an_unknown_item_has_no_card_to_choose(store: Store) -> None:
+    assert store.choose_card("b" * 32, "first") is None
+    assert store.post_by_item("b" * 32) is None
+    assert store.pending_posts()[0].card is None

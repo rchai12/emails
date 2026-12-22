@@ -1,3 +1,5 @@
+"""Phase-id matching edges."""
+
 from pathlib import Path
 
 import pytest

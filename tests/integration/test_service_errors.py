@@ -1,4 +1,4 @@
-"""Coverage for service edges the given tests leave closed."""
+"""A round's and a listener's failures."""
 
 import sqlite3
 import threading

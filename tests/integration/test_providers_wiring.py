@@ -1,4 +1,4 @@
-"""Phase 4n: Outlook's two alerts, a Gmail subclass, and the first bad Discord id."""
+"""Alert and client wiring per account."""
 
 from datetime import datetime, timedelta
 

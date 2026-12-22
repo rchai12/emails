@@ -409,3 +409,65 @@ One entry per phase, written by the coder, in the form `docs/phase-conventions.m
   - The 4r row (docs/roadmap.md:123) is set to Implemented, but the stale status line (line 5),
     next-build-order line (line 11) and Phase 4e-4t bullet (near line 55) are left untouched per
     the spec's §5 "Roadmap updates" and AC17, pending the verifier's PASS commit.
+
+## Phase 4s: Organize fakes and behavior tests (2026-12-22)
+- Tests: 1896 -> 1896 (given 0: no case added, removed or renamed; baseline and final name census
+  are identical)
+- New public names: `tests.fakes` becomes a package (`tests/fakes/__init__.py` facade) with seven
+  modules: `keychain.py` (`FakeKeychain`), `gmail.py` (`FakeGmail`), `graph.py` (`FakeGraph`),
+  `model.py` (`FakeOllama`), `discord_rest.py` (`FakeDiscord`), `discord_gateway.py`
+  (`FakeGateway`, `FakeGatewayConnection`), `tasks.py` (`FakeTasksApp`). No `mailroom` name added.
+- Changed files: fakes split (1) plus all 28 of the spec's old -> new mappings landed (15 folds,
+  13 renames). Full inventory:
+  - `tests/fakes.py` -> `tests/fakes/__init__.py` (split into `keychain.py`, `gmail.py`,
+    `graph.py`, `model.py`, `discord_rest.py`, `discord_gateway.py`, `tasks.py`)
+  - `tests/integration/test_interactions_combined_more.py` -> `tests/integration/test_interactions_combined.py`
+  - `tests/integration/test_gmail_sync_more.py` -> `tests/integration/test_gmail_sync.py`
+  - `tests/integration/test_store_combined_more.py` -> `tests/integration/test_store_combined.py`
+  - `tests/integration/test_interactions_second_more.py` -> `tests/integration/test_interactions_second.py`
+  - `tests/integration/test_store_posts_more.py` -> `tests/integration/test_store_posts.py`
+  - `tests/integration/test_commands_more.py` -> `tests/integration/test_commands.py`
+  - `tests/integration/test_discord_post_more.py` -> `tests/integration/test_discord_post.py`
+  - `tests/integration/test_triage_more.py` -> `tests/integration/test_triage.py`
+  - `tests/integration/test_store_triage_more.py` -> `tests/integration/test_store_triage.py`
+  - `tests/integration/test_outlook_login_more.py` -> `tests/integration/test_outlook_login.py`
+  - `tests/integration/test_outlook_sync_more.py` -> `tests/integration/test_outlook_sync.py`
+  - `tests/unit/test_config_extractor_more.py` -> `tests/unit/test_config_extractor.py`
+  - `tests/unit/test_checkpoint_second_more.py` -> `tests/unit/test_checkpoint_second.py`
+  - `tests/unit/test_sender_auth_outlook_more.py` -> `tests/unit/test_sender_auth_outlook.py`
+  - `tests/unit/test_sender_auth_more.py` -> `tests/unit/test_sender_auth.py`
+  - `tests/integration/test_gateway_more.py` -> `tests/integration/test_gateway_reconnect.py`
+  - `tests/integration/test_gmail_login_more.py` -> `tests/integration/test_gmail_login_callback.py`
+  - `tests/integration/test_providers_more.py` -> `tests/integration/test_providers_wiring.py`
+  - `tests/integration/test_gmail_more.py` -> `tests/integration/test_gmail_validation.py`
+  - `tests/integration/test_outlook_more.py` -> `tests/integration/test_outlook_validation.py`
+  - `tests/integration/test_extractor_more.py` -> `tests/integration/test_extractor_validation.py`
+  - `tests/integration/test_interactions_more.py` -> `tests/integration/test_interactions_refusals.py`
+  - `tests/integration/test_service_more.py` -> `tests/integration/test_service_errors.py`
+  - `tests/unit/test_mime_more.py` -> `tests/unit/test_mime_unreadable.py`
+  - `tests/unit/test_reports_more.py` -> `tests/unit/test_reports_parsing.py`
+  - `tests/integration/test_alerts_more.py` -> `tests/integration/test_alerts_posting.py`
+  - `tests/unit/test_reports_phase_more.py` -> `tests/unit/test_reports_phase_matching.py`
+  - `tests/integration/test_token_clients_more.py` -> `tests/integration/test_token_clients_refusals.py`
+  - Also changed: `docs/testing.md` (rules 3, 4, 10), `docs/roadmap.md` (4s row only), this file.
+- Deviations:
+  - **AC3 and AC14 are content-equality checks against `HEAD`, not similarity scores** (spec
+    revision 2026-12-22, Q1-A/Q2-A): `git diff -M10%` cannot show a single source file splitting
+    into eight destinations as eight renames, and a diff-reading spot check cannot prove a fold's
+    tail is verbatim. Both ran as the revised spec's exact commands and printed nothing but
+    headings.
+  - **Three planned folds became renames because of identifier collisions D5 does not permit**:
+    - `test_alerts_more.py` -> `test_alerts_posting.py`: `now`, `store` and `NOW` each collide
+      with the destination's own `now`/`store` fixtures and its `NOW` import (different bodies
+      and bindings), so folding would have shadowed or broken them.
+    - `test_reports_phase_more.py` -> `test_reports_phase_matching.py`: the module-level constant
+      `ENTRY` is defined with different content on each side.
+    - `test_token_clients_more.py` -> `test_token_clients_refusals.py`: `token_http` is the real
+      module in the moved file but a same-named fixture in the destination, and `gmail` is the
+      `FakeGmail` fixture in the moved file but `mailroom.gmail` in the destination.
+    Each became a rename instead of a fold (D3, D5); only the module docstring was edited inside
+    each, same as the other ten renames.
+- Follow-ups:
+  - The 4s row (docs/roadmap.md:124) is set to Implemented, but the stale status line (line 5),
+    next-build-order line (line 11) and Phase 5 Yahoo bullet (line 58) are left untouched per the
+    spec's §5 "Roadmap and progress updates" and AC18, pending the verifier's PASS commit.

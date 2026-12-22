@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from mailroom import discord_layout as L
-from mailroom import interaction_first, interactions
+from mailroom import interaction_first, interaction_forms
 from mailroom import interaction_routing as R
 from mailroom.record import Record
 from mailroom.store import Verdict
@@ -47,13 +47,15 @@ def test_every_button_action_is_registered() -> None:
 
 
 def test_every_form_action_is_registered() -> None:
-    title_modal = interaction_first.title_form(RECORD, VERDICT, "item")
+    title_modal = interaction_forms.title_form(
+        "item", interaction_first.offer_title(RECORD, VERDICT)
+    )
     title_parts = title_modal["data"]["custom_id"].split(":")
     assert len(title_parts) == 3
     assert title_parts[0] == L.PREFIX
     assert L.ACTIONS.get(title_parts[1]) == 5
 
-    task_modal = interactions._task_form("item", "title", None)
+    task_modal = interaction_forms.task_form("item", "title", None)
     task_parts = task_modal["data"]["custom_id"].split(":")
     assert len(task_parts) == 3
     assert task_parts[0] == L.PREFIX

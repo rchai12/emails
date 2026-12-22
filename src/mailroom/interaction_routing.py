@@ -10,6 +10,7 @@ import httpx
 
 from mailroom import __version__
 from mailroom import discord_layout as L
+from mailroom.config import Settings
 from mailroom.discord_post import DiscordUnavailable
 
 KINDS = (2, 3, 5)
@@ -84,6 +85,13 @@ def presser(event: dict[str, object]) -> str:
     if "member" in event:
         return event["member"]["user"]["id"]
     return event["user"]["id"]
+
+
+def from_owner(event: dict[str, object], settings: Settings) -> bool:
+    return (
+        presser(event) == settings.discord_owner_id
+        and event.get("channel_id") == settings.discord_channel_id
+    )
 
 
 def pressed_action(event: dict[str, object]) -> tuple[str, str]:

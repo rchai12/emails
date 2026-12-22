@@ -1,4 +1,4 @@
-"""The checkpoint 1 answers (yes, edit, not a task, mute) and the title form and its submission.
+"""The checkpoint 1 answers (yes, edit, not a task, mute).
 
 Every answer is recorded before the card is updated, so a repeat press finds the stored answer and
 is refused by the caller.
@@ -7,10 +7,10 @@ is refused by the caller.
 import httpx
 
 from mailroom import discord_layout as L
+from mailroom import interaction_forms as Q
 from mailroom.checkpoint import answered_message, checkpoint2_message
 from mailroom.interaction_routing import private_reply, send_callback
 from mailroom.record import Record
-from mailroom.safe_text import is_plain
 from mailroom.store import Store, Verdict
 
 
@@ -28,46 +28,6 @@ def offer_title(record: Record, verdict: Verdict) -> str:
     return record.subject[: L.FORM_TITLE_LIMIT]
 
 
-def accepted_title(title: str) -> str | None:
-    if title == "" or not is_plain(title, L.FORM_TITLE_LIMIT):
-        return None
-    return title
-
-
-def submitted_title(data: dict[str, object]) -> str:
-    return field_value(data, L.FORM_INPUT_ID)
-
-
-def field_value(data: dict[str, object], custom_id: str) -> str:
-    for label in data["components"]:
-        field = label["component"]
-        if field.get("custom_id") == custom_id:
-            return field["value"].strip()
-    return ""
-
-
-def title_form(record: Record, verdict: Verdict, item_id: str) -> dict[str, object]:
-    prefill = proposed(verdict) or record.subject[: L.FORM_TITLE_LIMIT]
-    field: dict[str, object] = {
-        "type": 4,
-        "custom_id": L.FORM_INPUT_ID,
-        "style": 1,
-        "min_length": 1,
-        "max_length": L.FORM_TITLE_LIMIT,
-        "required": True,
-    }
-    if prefill != "":
-        field["value"] = prefill
-    return {
-        "type": L.MODAL,
-        "data": {
-            "custom_id": f"{L.PREFIX}:{L.FORM_ACTION}:{item_id}",
-            "title": L.FORM_TITLE,
-            "components": [{"type": 18, "label": L.FORM_LABEL, "component": field}],
-        },
-    }
-
-
 def title_submission(
     event: dict[str, object],
     store: Store,
@@ -79,7 +39,7 @@ def title_submission(
     if store.answer(item_id) is not None:
         send_callback(http, event, private_reply(L.ALREADY_TEXT))
         return "already"
-    title = accepted_title(submitted_title(event["data"]))
+    title = Q.accepted_title(Q.submitted_title(event["data"]))
     if title is None:
         send_callback(http, event, private_reply(L.BAD_TITLE_TEXT))
         return "bad-title"
@@ -109,7 +69,7 @@ def first_answer(
         send_callback(http, event, private_reply(L.NO_SENDER_TEXT))
         return "no-sender"
     if action == "edit" or (action == "yes" and proposed(verdict) == ""):
-        send_callback(http, event, title_form(record, verdict, item_id))
+        send_callback(http, event, Q.title_form(item_id, offer_title(record, verdict)))
         return "form"
     if action == "yes":
         title = proposed(verdict)

@@ -57,7 +57,11 @@ A bug here lets the service leak a secret or email text, act without approval, o
   output and owner-typed titles are validated against; Phase 4o)
 - `interaction_routing.py` (the owner, channel, shape and registration gate, and the HTTP
   callback; Phase 4p)
-- `interaction_first.py` (the checkpoint 1 answers and the title form; Phase 4p)
+- `interaction_first.py` (the checkpoint 1 answers; Phase 4p, 4q)
+- `interaction_forms.py` (the title and task forms, submitted-form validation, and the
+  write-or-already-answered/update-card tail; Phase 4q)
+- `interaction_second.py` (the checkpoint 2 decisions, the combined card and the follow-up card's
+  link; Phase 4q)
 
 ## Commands
 

@@ -369,3 +369,22 @@ One entry per phase, written by the coder, in the form `docs/phase-conventions.m
   - None
 - Follow-ups:
   - None
+
+## Phase 4q: Separate deadline and follow-up decisions (2026-12-22)
+- Tests: 1872 -> 1881 (given 9)
+- New public names: interaction_routing: from_owner; interaction_forms: labelled, title_input,
+  modal, title_form, task_form, deadline_prefill, field_value, submitted_title, accepted_title,
+  today, due_from_field, submitted_task, record_and_update; interaction_second: SECOND_ACTIONS,
+  combined, combined_submission, finish_combined, link, second_answer, task_submission, decide
+- Changed files: 12 (interaction_routing.py, interaction_first.py, interactions.py, new
+  interaction_forms.py, new interaction_second.py, new test_interaction_forms.py, new
+  test_interaction_second.py, test_interaction_first.py, test_interaction_routes.py,
+  scripts/critical_modules.txt, docs/testing.md, docs/roadmap.md)
+- Deviations:
+  - None
+- Follow-ups:
+  - The 4q row (docs/roadmap.md:122) is set to Implemented, but the stale status line (line 5),
+    next-build-order line (line 11) and Phase 4e-4t bullet (line 55) were left untouched per the
+    spec's §2/§5/AC19, even though my assignment asked me to also correct them now; the spec
+    explicitly defers that correction to the verifier's PASS commit. Flagged as a conflict for
+    resolution rather than resolved unilaterally.

@@ -34,6 +34,25 @@ documentation updates in the working tree, uncommitted; the three colliding `_mo
 destinations were untouched. The remaining work is the three renames, the two new checks and the
 `docs/progress.md` inventory.
 
+## Revision 2026-12-23
+
+Written after the phase was verified and committed, while Phase 4t was being specified. The phase
+stays **Done**; nothing was re-run and no file under `tests/` changed. One acceptance criterion was
+worded in a way the spec's own rules make unsatisfiable, and the record is corrected here so a later
+reader does not re-derive the discrepancy.
+
+1. **AC5's last sentence was wrong.** It demanded that
+   `grep -rn "from tests.fakes import" tests/ | wc -l` be "unchanged from before the phase", but §6
+   step 4 and D5 require a fold to merge the moved file's import line into the destination's, which
+   removes one line per fold source that imports from the facade. The verifier observed 68 → 64 and
+   correctly classed it as a defect in the criterion, not in the implementation
+   (`docs/reviews/phase-04s-organize-fakes-and-behavior-tests.md:12,37`). AC5 in §8 now states the
+   expected count and the only permitted reason for a removal: the four fold-source files whose own
+   import line merges into the destination's. The intent — that no importer is rewritten — is
+   unchanged, and the other two checks in AC5 are unchanged.
+
+Only §8's AC5 carries this revision. Every other section is as Revision 2026-12-22 left it.
+
 ## 1. Goal
 
 `tests/fakes.py` is a 1348-line monolith holding every fake for every outside system: the Keychain,
@@ -394,7 +413,11 @@ between files.
 5. **AC5** — No importer was rewritten: `git diff -- tests/conftest.py` is empty, and
    `git diff -U0 -- tests/unit tests/integration | grep "^[+-].*from tests.fakes import"` returns
    nothing except lines belonging to the ten renamed files' own move (identical text on both sides).
-   `grep -rn "from tests.fakes import" tests/ | wc -l` is unchanged from before the phase.
+   `grep -rn "from tests.fakes import" tests/ | wc -l` drops from 68 to 64, and by exactly that
+   much: the only four removals are the fold-source files whose own import line merges into the
+   destination's, which §6 step 4 and D5 require. No other importer line disappears. (Restated by
+   Revision 2026-12-23; the original wording said the count "is unchanged", which the dedupe rule
+   makes impossible.)
 6. **AC6** — The fakes still import nothing from `mailroom`:
    `grep -rn "mailroom" tests/fakes/` matches only docstrings and string literals, never an `import`
    line, and no fakes module imports another fakes module or `tests.fakes`

@@ -1,7 +1,8 @@
 # Phase 4t: Exercise complete approval flows
 
 Spec for the `docs/roadmap.md:125` row "4t: Exercise complete approval flows". Written after the
-owner answered seven clarifying questions; every answer is recorded in §3.
+owner answered seven clarifying questions, then revised on 2026-12-26 after five more; every answer
+is recorded in §3 as D1 to D13.
 
 Audit findings addressed: 9 (missing e2e layer); 5 (deadline-policy concentration).
 
@@ -25,6 +26,47 @@ systems than any existing layer, so the rules are restated where they bite, in �
   HTTP client in `tests/e2e/` is an `httpx.Client` over an `httpx.MockTransport`.
 - The determinism rules: time comes only from a replaced `clock.now`, ids only from a replaced
   `ids.new_id` (`tests/support.py:22-31`).
+
+## Revision 2026-12-26
+
+Written after the coder started the spec and stopped on the risk §9's first bullet named, and after
+the owner answered five further questions. No file was changed before the stop. The phase's purpose
+and scope are unchanged; **three of the seven approval-flow scenarios were wrong about the card
+state machine**, two of them unreachable, and the test census was miscounted.
+
+1. **A clearly-dated email never reaches a second card.** `_wanted` (`src/mailroom/discord_post.py:96-105`)
+   returns `"combined"` whenever `verdict.dated and verdict.extraction is not None and due is not
+   None and not deadline_passed(...)`, and `clearly_dated` (`src/mailroom/deadlines.py:235`) already
+   ends with `return not deadline_passed(...)`. `queue_notified` creates one `posts` row per message
+   and `choose_card` fixes the kind once, `WHERE card IS NULL` (`src/mailroom/store/posts.py:152`),
+   so one message gets exactly one card. The old `test_a_dated_email_is_approved_on_its_second_card`
+   described an unreachable state. It becomes
+   `test_a_clearly_dated_email_is_approved_on_one_combined_card` (Q1-B).
+2. **`yes` on a first card creates nothing.** It records the answer and edits the *same* Discord
+   message in place to checkpoint 2 (`src/mailroom/interaction_first.py:74-85`, `UPDATE_MESSAGE`);
+   a task needs a second press. The old `test_a_first_card_approval_creates_one_task` was therefore
+   also unreachable. It becomes `test_a_deadline_the_evidence_does_not_support_still_asks_on_a_second_card`,
+   which is the e2e half of this row's own date-evidence clause (Q1-B).
+3. **The second card has two shapes**, because `due` is set from the extraction's deadline at
+   `src/mailroom/triage.py:102-107` independently of `dated`, and `approve` is rendered only when
+   `verdict.due is not None` (`src/mailroom/checkpoint.py:206`). A third test,
+   `test_an_undated_email_is_approved_without_a_deadline`, covers the `nodeadline`-only shape (Q1-B).
+   §7.1 now holds **eight** tests.
+4. **No handler queues anything.** `queue_approved` and `queue_linked` run only inside
+   `tasks_app.send_tasks` (`src/mailroom/tasks_app.py:63,100`). Handlers write `answers` and
+   `approvals` rows; the next round's send step queues and POSTs. §6 step 7 said otherwise.
+5. **The census was miscounted.** §7.6 read `7 + 2 + 1 + 10 + 4 = 23`; that sum is 24. With the
+   eighth approval test it is **25**, and the suite goes 1896 → **1921**. The owner's instruction
+   named 24 and 1920, inherited from the original slip; the corrected arithmetic is used throughout
+   and is flagged in §9.
+6. **Four smaller corrections**, all from re-reading the code: the first card is two action rows plus
+   a conditional third, not "four buttons"; the follow-up mechanism is `approved_in_thread` plus the
+   `incomplete` hold-back, and `link` writes `record_answer(item_id, "link", "")`; the restart test
+   must reuse one `FakeTasksApp` because its dedupe map is in memory; and `run_round` sends tasks and
+   links **before** it posts cards.
+
+Sections 1, 3, 5, 6, 7, 8 and 9 carry these changes. Section 2 and §4's file list are unchanged —
+the same files are touched, with the same two new test modules.
 
 ## 1. Goal
 
@@ -51,9 +93,13 @@ hardcoding them, so a card that emits an id nothing routes fails here as well as
 test.
 
 The second half of the row protects the deadline policy. `clearly_dated`
-(`src/mailroom/deadlines.py:217-235`) decides whether the owner is asked for a deadline at all: when
-it returns `True`, triage treats the model's deadline as given and the second checkpoint is skipped
-(`src/mailroom/triage.py:108`). A wrong `True` therefore silently removes an approval step. Its
+(`src/mailroom/deadlines.py:217-235`) decides how many times the owner is asked. Triage stores its
+result as `verdict.dated` (`src/mailroom/triage.py:108`), and `_wanted`
+(`src/mailroom/discord_post.py:96-105`) turns that into the **combined** card, which takes the title
+and the deadline in one press, instead of the first card followed by a second. A wrong `True`
+therefore silently collapses two approval steps into one: the owner is never asked to confirm a
+deadline the evidence does not support. A wrong `False` only costs a press. The asymmetry is why the
+boundary branches are worth pinning, and why §7.1 exercises both shapes end to end. Its
 boundary branches are the ones a future card or date change is most likely to move, and several are
 unpinned today: `_resolve`'s same-day rollover (`:103`), `_day`'s lower bound (`:95`), `_hours`'
 minute and hour-zero rejections (`:145`), `_times`' 24-hour-clock rejections (`:162`), and `_holds`'
@@ -99,6 +145,10 @@ e2e` works and a full run reports the layer separately.
 | D7 | Everything else parked? | Yes, each named open in §9: the `tests/fakes/` facade, the `docs/architecture.md` inventory, the Discord card nonce, the partial `waiting` count, the `no_id` hole, 4s's three unverified duplicate test-name pairs, and the `docs/testing.md`/`critical_modules.txt` mismatch. (Q7-A) |
 | D8 | Where does the e2e harness live? | File-local in `tests/e2e/test_approval_flow.py`, following the `World` precedent at `tests/integration/test_service.py:47`. It is **not** added to `tests/support.py` and gets no shared module, so `docs/testing.md:25`'s "shared helpers live in `tests/support.py`" is not stretched and no second e2e file imports from the first. `tests/e2e/test_cli_entry_points.py` builds the two fakes it needs inline. |
 | D9 | Does `scripts/check.py` change? | No. `LAYERS` already includes `"e2e"` (`scripts/check.py:22`), `_section_names()` reads the TOML (`:215-216`) so `--section e2e` becomes valid automatically, and `section_files` already globs `tests/e2e/test_*.py` (`:110-119`). `pyproject.toml`'s `testpaths = ["tests"]` is recursive and `--import-mode=importlib` means no `__init__.py` is needed. |
+| D10 | Which approval scenarios does §7.1 cover? | Three, one per reachable approval shape: the combined card approved in one press; the second card **with** `approve`, reached because the deadline's evidence does not hold up; and the second card **without** `approve`, approved by `nodeadline`. Eight tests in §7.1, 25 new cases, 1896 → 1921. (Q1-B, Revision 2026-12-26) |
+| D11 | How literal are the card assertions? | `test_an_email_reaches_a_card_and_a_rejection_leaves_no_task` asserts the first card's **whole posted payload** literally. Every other test asserts only the custom ids and labels of the buttons it presses, because `tests/unit/test_checkpoint*.py` already pins each embed's shape and four full fixtures would fail together on any card tweak. (Q2-A) |
+| D12 | Does the follow-up test take a shortcut? | No. It runs the whole chain — email 1 approved and its task sent, email 2 in the same thread, the follow-up card, the `link` press, the link POSTed — with no direct store write. That is four rounds. It is the only test that proves `approved_in_thread` and the `incomplete` hold-back work from real state. (Q3-A) |
+| D13 | How does the `run` command stop? | The test monkeypatches `service.run_round` with a wrapper that calls the real `run_round` and then sets the stop event it captured. No signals: `cli.run` owns its own `threading.Event` (`src/mailroom/cli.py:107`) and `run_service` exits through `while not stop.is_set()` / `stop.wait(...)` (`src/mailroom/service.py:147,167`), which a `CliRunner` test cannot otherwise reach, and signal delivery on a worker thread is not deterministic. The real `run_round`, the real openers and the real teardown all still run. (Q4-A) |
 
 ## 4. Files
 
@@ -218,6 +268,44 @@ Every one is already injectable; this phase adds no seam.
 | Ids | `tests/support.py:28`'s `fixed_ids` | fixed hex values |
 | Store | `open_store(settings)` against the isolated `MAILROOM_DATA_DIR` from `isolated_settings` (`tests/conftest.py:54`) | real SQLite in `tmp_path` |
 
+### The card state machine the tests drive
+
+Re-read and confirmed for this revision. One message gets exactly one `posts` row
+(`store/posts.py` `queue_notified`) and one card kind, fixed once by `choose_card`
+(`store/posts.py:152`, `WHERE card IS NULL`). **Every later step edits that same Discord message in
+place** with `UPDATE_MESSAGE` (type 7); no handler posts a card. `post_pending` is the only path that
+posts one (`src/mailroom/discord_post.py:58-93`).
+
+| Card | Chosen when | Buttons | Approving press |
+| --- | --- | --- | --- |
+| First | `approved_in_thread` is `None` and `_wanted` gives `"first"` (`discord_post.py:68-72,96-105`) | Row 1 `full, yes, edit, notask`; row 2 `mute, trust`; row 3 the open-email link when it is ≤512 characters (`checkpoint.py:103`, `discord_layout.py:19-28`) | None. `yes` records the answer and edits the message to the second card (`interaction_first.py:74-85`) |
+| Second | Never posted. It is the first card after `yes` or a title submission (`interaction_first.py:51-54,77-85`) | `full, approve, change, nodeadline, drop`, with `approve` rendered **only when `verdict.due is not None`** (`checkpoint.py:203-207`) | `approve` → `record_approval("approve", title, due)`; `nodeadline` → `record_approval("nodeadline", title, None)` (`interaction_second.py:143-168`) |
+| Combined | `verdict.dated` and `extraction`/`due` present and the deadline not yet passed (`discord_post.py:98-104`) | `full, approve, change, nodeadline, notask`; `mute, trust` (`discord_layout.py:224-234`) | `approve` → `record_combined("approve", title, verdict.due)` in **one** press, when a proposed title exists (`interaction_second.py:45-52,82`) |
+| Follow-up | `approved_in_thread(provider, thread_id)` returns a non-`drop` approval (`store/approvals.py:77-93`), and `incomplete` holds the card back until `approval(follows)` exists (`discord_post.py:50-55`) | `full, link, yes, notask`; `mute, trust` | `link` → `record_answer(item_id, "link", "")` (`interaction_second.py:101`) |
+
+Two consequences the tests depend on. **`verdict.due` is independent of `verdict.dated`**: triage sets
+`due` from the extraction's deadline whenever one exists (`triage.py:102-107`) and only then computes
+`dated`, so an email whose deadline evidence fails `clearly_dated` still reaches a second card that
+carries `approve`. And **`approve` on a second card with `due is None` is ignored** — a deferred
+update and `"ignored"` (`interaction_second.py:140-142`) — which is why the undated path must press
+`nodeadline`.
+
+`_handle` reaches the second-card handlers only when an answer exists and no approval does:
+`found.answer in ("yes", "edit") and store.approval(item_id) is None`
+(`src/mailroom/interactions.py:90-93`). A combined card short-circuits to `S.combined` at `:74`, and
+`link` is routed at `:72` before either.
+
+### Nothing is queued by a press
+
+`queue_approved()` and `queue_linked()` are called only inside `tasks_app.send_tasks`
+(`src/mailroom/tasks_app.py:63,100`). A press writes an `answers` or `approvals` row and nothing
+else. `run_round` then sends **before** it posts: clear expired text (`service.py:78`), sync
+(`:79-80`), triage (`:81-92`), send tasks and links (`:93-96`), post cards (`:97-99`), post alerts
+(`:100`). So an approval recorded between two rounds reaches the tasks app in the **next** round, not
+the one after. A link additionally needs its target task already sent, because `_send_links` POSTs to
+`/tasks/{link.task_id}/links` (`tasks_app.py:108`), and links are skipped entirely in a round whose
+task loop stopped (`tasks_app.py:85-86`).
+
 ### The interaction payload
 
 Built by `FakeDiscord.press(custom_id, *, user_id=None, channel_id=None, message_id=...)`
@@ -243,10 +331,10 @@ exactly as 4q, 4r and 4s each specified and recorded (`docs/progress.md:386-390`
 `:470-473`). The coder does not flag this as a conflict; it is the house convention and this sentence
 is its authority.
 
-The progress entry's test line is `- Tests: 1896 -> 1919 (given 23)`, the format
+The progress entry's test line is `- Tests: 1896 -> 1921 (given 25)`, the format
 `src/mailroom/reports.py:34` requires. 1896 is 4s's verified total
 (`docs/reviews/phase-04r-unify-queued-task-link-delivery.md`, carried by 4s). If the observed total
-is not 1919, the coder reports the actual number and which case is missing rather than adjusting the
+is not 1921, the coder reports the actual number and which case is missing rather than adjusting the
 line to match — see AC7.
 
 ## 6. Data flow
@@ -265,59 +353,77 @@ What one e2e pipeline test does, naming the functions:
    `discord.bot-token` values.
 4. **Deliver mail.** `World.deliver(number)` calls `FakeGmail.add_message` with a synthetic RFC 822
    message and an `internal_ms` an hour before `NOW`.
-5. **Round one.** `World.round(store, settings)` calls `service.run_round`, which clears expired text
-   (`Store.clear_expired_text`), syncs each account (`mail_sync` through `GmailClient`), triages each
-   untriaged row (`triage.decide`, which calls the extractor against `FakeOllama` and
-   `deadlines.clearly_dated`), sends queued tasks and links (`send_loop.send_queue` through
-   `tasks_app`), posts pending cards (`discord_post.post_pending`) and posts alerts
-   (`alerts.post_alerts`).
-6. **Read the card.** The test takes the posted message out of `FakeDiscord.messages` and pulls the
-   `custom_id` of the button it means to press out of that message's components. It asserts the
-   card's literal shape — title, button labels, ids — from the posted payload.
+5. **Round one.** `World.round(store, settings)` calls `service.run_round`, which in this order
+   clears expired text (`Store.clear_expired_text`, `service.py:78`), syncs each account (`mail_sync`
+   through `GmailClient`, `:79-80`), triages each untriaged row (`triage.triage_message`, which calls
+   the extractor against `FakeOllama` and then `deadlines.clearly_dated`, `:81-92`), **sends** queued
+   tasks and links (`tasks_app.send_tasks` → `send_loop.send_queue`, `:93-96`), **then** posts
+   pending cards (`discord_post.post_pending`, `:97-99`) and alerts (`:100`). Sending before posting
+   is why an approval recorded between rounds lands in the very next round.
+6. **Read the card.** The test takes the posted message out of `FakeDiscord.messages`. Which card it
+   is was decided by `discord_post.body` → `store.approved_in_thread` → `_wanted` → `store.choose_card`
+   (§5's table). The test pulls the `custom_id` of the button it means to press out of that message's
+   components, and asserts the card's shape to the depth D11 sets.
 7. **Press.** `FakeDiscord.press(custom_id, user_id=...)` builds the interaction event;
    `interactions.handle_interaction(event, store, settings, http)` routes it through
-   `interaction_routing`'s owner/channel/shape/registration gate to `interaction_first.first_answer`,
-   `interaction_second.second_answer`, `interaction_second.link` or `interaction_forms.title_submission`,
-   which records the answer and the approval and queues the work.
-8. **Round two.** A second `World.round(...)` reaches `send_loop.send_queue`, which POSTs to the
-   tasks app with `Idempotency-Key: tasks_app.task_key(provider, message_id)`
-   (`src/mailroom/tasks_app.py:19,110`) and marks the send.
+   `interaction_routing`'s owner/channel/shape/registration gate and `interactions._handle`'s card
+   dispatch (`interactions.py:72-93`) to `interaction_first.first_answer`,
+   `interaction_second.combined`, `interaction_second.second_answer`, `interaction_second.link` or a
+   form submission. The handler writes an `answers` row (`record_answer`), an `approvals` row
+   (`record_approval`), or both (`record_combined`), and then edits the same Discord message in place
+   with `UPDATE_MESSAGE`. **It queues nothing:** `queue_approved()` and `queue_linked()` run only
+   inside `tasks_app.send_tasks` (`tasks_app.py:63,100`).
+8. **Round two.** A second `World.round(...)` reaches `tasks_app.send_tasks`, which calls
+   `store.queue_approved()`, reads `store.pending_tasks()` and POSTs `task_payload` to
+   `{tasks_url}/tasks` with `Idempotency-Key: tasks_app.task_key(provider, message_id)`
+   (`tasks_app.py:19,74`), accepting 200 or 201 and marking the send through
+   `store.mark_task_sent`. `_send_links` then does the same for `store.pending_links()` against
+   `/tasks/{task_id}/links` (`:100-119`).
 9. **Assert outward.** The test asserts on `FakeTasksApp.tasks` and `FakeTasksApp.links` — the bodies
    that actually left the service — and on `FakeDiscord.callbacks`. Store reads are used only to
    confirm a *negative* (nothing was recorded).
 
 The CLI test replaces steps 5 and 8 with `support.run("run")`, having monkeypatched
-`service.run_service`'s openers onto the world's fakes and passed a `stop` event the fake clock trips
-after one round.
+`service.run_service`'s openers onto its fakes and `service.run_round` with the wrapper D13
+describes, which calls the real `run_round` and then sets the stop event it captured.
 
 ## 7. Tests
 
 Synthetic data only, offline, deterministic. Expected values are literal whole lines, rows and
 bodies (`docs/testing.md:24`).
 
-### 7.1 `tests/e2e/test_approval_flow.py` — 7 tests
+### 7.1 `tests/e2e/test_approval_flow.py` — 8 tests
 
-| Test | What it pins, and what is new |
-| --- | --- |
-| `test_an_email_reaches_a_card_and_a_rejection_leaves_no_task` | Fetch → triage → first card posted with its literal title and four buttons. Pressing the card's own "no task" id records the rejection; the next round POSTs nothing, so `FakeTasksApp.tasks == {}` and `FakeTasksApp.requests == []`. **New:** the first end-to-end rejection; nothing today presses a card that triage produced. |
-| `test_a_first_card_approval_creates_one_task` | Approval path one: an undated actionable email, press the card's "yes" id, next round POSTs one task. Asserts the whole task body and its `Idempotency-Key`. **New:** `test_service_tasks.py:51` reaches the same POST by writing `record_answer`/`record_approval` directly; this is the first time the press produces it. |
-| `test_a_dated_email_is_approved_on_its_second_card` | Approval path two: an email whose model deadline is clearly dated, through whichever card the pipeline posts for it, then the "approve" id, then one task carrying the deadline. **New:** the second checkpoint has never been reached from a real triage decision. The coder reads which card is posted from `FakeDiscord.messages`; if it is not the card this row's wording implies, that is a spec gap — stop and report it (`AGENTS.md`, scope discipline), do not re-aim the test. |
-| `test_a_follow_up_links_to_the_existing_task` | A second synthetic email in the same thread after a task exists produces a follow-up card; pressing its "link" id queues the link, and the next round POSTs it so `FakeTasksApp.links` holds exactly one entry against the existing task id, with no second task. **New:** `test_service_links.py:53` reaches this through a direct store write. |
-| `test_a_restarted_round_sends_the_approved_task_exactly_once` | Restart and retry: the tasks app fails the first POST (`FakeTasksApp.failures`), the round reports the item as waiting, and a second round — a fresh `open_store` against the same database, standing in for a restart — POSTs again with the same `Idempotency-Key` and leaves exactly one task. **New:** retry-safety has never been exercised across a reopened store from a real approval. |
-| `test_show_full_text_is_refused_after_the_text_expires` | Pressing the card's "full" id inside the window returns the ephemeral text; after advancing the clock past `TEXT_RETENTION` (`src/mailroom/store/messages.py:9`) a round calls `Store.clear_expired_text` and the same press returns the expired notice (`discord_layout.py:80`). Asserts the reply is ephemeral. **New:** `tests/integration/test_interactions.py:209-227` pins the refusal on a seeded store; this drives the expiry through a real round. |
-| `test_a_press_from_someone_else_is_quietly_ignored` | **D2's regression lock.** A press with a `user_id` that is not the owner on a card the pipeline really posted: `handle_interaction` returns `"ignored"`, the callback recorded in `FakeDiscord.callbacks` is the deferred update with no message body, no answer or approval row exists, and the next round POSTs no task. The docstring states that this pins today's behaviour, that the refusal asymmetry with `_slash` is open (§9), and that **a later fix to that asymmetry must edit this test.** |
+Every scenario below was re-read against the code for Revision 2026-12-26 and confirmed reachable.
+The "Seam and route" column names what each one actually exercises.
+
+| Test | Seam and route | What it pins, and what is new |
+| --- | --- | --- |
+| `test_an_email_reaches_a_card_and_a_rejection_leaves_no_task` | `run_round` → `post_pending` (card `"first"`); `handle_interaction` → `_handle:89` → `interaction_first.first_answer` with `action="notask"` | Fetch → triage → the first card. **This is the one test that asserts the whole posted payload literally** (D11): the embed and **two action rows** — `full, yes, edit, notask` then `mute, trust` — plus the third row holding the open-email link when it is ≤512 characters (`checkpoint.py:103`). Pressing the card's own `notask` id records `record_answer(item_id, "notask", "")` and edits the message to `answered_message`; the next round POSTs nothing, so `FakeTasksApp.tasks == {}` and `FakeTasksApp.requests == []`. **New:** the first end-to-end rejection; nothing today presses a card that triage produced. |
+| `test_a_clearly_dated_email_is_approved_on_one_combined_card` | `_wanted` → `"combined"` (`discord_post.py:98-104`); `_handle:74` → `interaction_second.combined` → `finish_combined` → `record_combined` | **Approval path one, one press.** The model returns an actionable, high-confidence, non-suspicious extraction with a non-empty title and an explicit deadline whose quote appears verbatim in the synthetic body, dated inside `WINDOW` and still ahead of `NOW`, so `clearly_dated` is `True`. The posted card is the combined one; pressing its `approve` id writes the `answers` and `approvals` rows in a single press, and the next round POSTs one task carrying the deadline. Asserts the whole task body and its `Idempotency-Key`. A proposed title is required, or `combined` opens the task modal instead (`interaction_second.py:45-48`). **New:** the combined card has never been approved from a real triage decision. |
+| `test_a_deadline_the_evidence_does_not_support_still_asks_on_a_second_card` | `_wanted` → `"first"`; `first_answer` `action="yes"` → in-place `checkpoint2_message`; `_handle:90-93` → `second_answer:143-155` → `decide` → `record_approval` | **Approval path two, two presses — and the e2e half of this row's date-evidence clause.** The extraction carries an explicit deadline whose quote does **not** appear in the body, so `_holds` fails and `clearly_dated` is `False`, while `due` is still set from the deadline (`triage.py:102-107`). The first card is posted; `yes` records the answer and edits that same message to the second card, which **does** carry `approve` because `verdict.due is not None` (`checkpoint.py:206`); `approve` writes the approval, and the next round POSTs one task with the deadline. The checkpoint was not skipped. **New:** no test has reached the second card from a real triage decision. |
+| `test_an_undated_email_is_approved_without_a_deadline` | as above, but `verdict.due is None`; `second_answer:156-168` → `decide` with `due=None` | **Approval path two, the other second-card shape.** The extraction has no deadline, so `due is None` and the second card renders **no** `approve` button (`checkpoint.py:203-207`). The test asserts `approve`'s id is absent from the card, presses `nodeadline`, and the next round POSTs one task whose body carries no deadline. **New:** this button set and this task body have never been produced end to end. The test also pins that `approve` pressed on such a card would be ignored only as an aside in the docstring — it does not press it, because the id is not there. |
+| `test_a_follow_up_links_to_the_existing_task` | `approved_in_thread` → card `"followup"`; `incomplete:55` hold-back; `_handle:72` → `interaction_second.link`; `_send_links` | **The full chain, no shortcut (D12), four rounds.** Email 1 is approved and its task sent, so an `approvals` row with `outcome != "drop"` exists on that thread. Email 2 arrives with the same `thread_id` (`FakeGmail.add_message(..., thread_id=...)`), and the next round posts a follow-up card with `follows` set to the first approval's item id. Pressing `link` writes `record_answer(item_id, "link", "")` — **it does not queue** — and the following round's `_send_links` calls `queue_linked()` and POSTs to `/tasks/{task_id}/links` (`tasks_app.py:100-111`), so `FakeTasksApp.links` holds exactly one entry against the existing task id and `FakeTasksApp.tasks` still holds one task. **New:** `test_service_links.py:53` reaches this through a direct store write. |
+| `test_a_restarted_round_sends_the_approved_task_exactly_once` | `send_loop.send_queue`'s `httpx.TransportError` branch (`send_loop.py:66-75`); `task_key` | **Retry safety.** With `FakeTasksApp.failures == ["lost-reply"]` the fake **stores** the task and then raises (`tests/fakes/tasks.py:45-46,57-58`), the truest form of a lost reply: `send_queue` returns with `stopped == "network"` and never calls `mark`, so `task_id` stays NULL and `pending_tasks()` returns the row again. A second round — through a fresh `open_store(settings)` against the same SQLite file, standing in for a restart — POSTs the same payload with the same `Idempotency-Key`, the fake answers 200 with the same id, and `mark_task_sent` runs. Asserts `len(FakeTasksApp.tasks) == 1` and two requests. **The test must reuse ONE `FakeTasksApp` instance across both rounds**: its dedupe map is in memory (`tests/fakes/tasks.py:37-40`), so a second instance would prove nothing. **New:** retry safety has never been exercised across a reopened store from a real approval. |
+| `test_show_full_text_is_refused_after_the_text_expires` | `_handle:65-69` → `_full_text`; `Store.clear_expired_text` at `service.py:78` | Pressing the card's `full` id inside the window returns the synthetic body as an ephemeral private reply. Advancing the clock past `TEXT_RETENTION` (24 hours, `src/mailroom/store/messages.py:9`) and running a round nulls `body_text` and stamps `text_cleared_at` (`messages.py:37-41`); the same press now returns `L.FULL_EXPIRED` (`discord_layout.py:80`), still ephemeral. The card stays pressable because `_CLEAR` touches neither `posts` nor `answers`, and `incomplete` still passes because the `triage` row survives with `extraction` nulled. **New:** `tests/integration/test_interactions.py:209-227` pins the refusal on a seeded store; this drives the expiry through a real round. |
+| `test_a_press_from_someone_else_is_quietly_ignored` | `_handle:55-57`, the folded `from_owner`/`routed`/`post is None` test | **D2's regression lock.** A press with a `user_id` that is not `FakeDiscord.owner_id`, on a card the pipeline really posted: `handle_interaction` returns `"ignored"`, the callback recorded in `FakeDiscord.callbacks` is `DEFERRED_UPDATE` with no message body, no `answers` or `approvals` row exists for the item, and the next round POSTs no task. The docstring states that this pins today's behaviour, that the refusal asymmetry with `_slash` is open (§9), and that **a later fix to that asymmetry must edit this test.** |
 
 The file-local `World` (D8) mirrors `tests/integration/test_service.py:47-95`: `client(account)`,
 `model_http()`, `discord_http()`, `tasks_http()`, `round(store, settings)` and a `health` property.
 It is written for this file, not imported from there — `tests/integration/test_service.py` is not
-touched.
+touched. `World` must also accept a reused `FakeTasksApp` so the restart test can hold one instance
+across two stores.
+
+The settings fixture sets `MAILROOM_TASKS_URL` to a synthetic `http://127.0.0.1:<port>` value:
+`send_tasks` raises `TasksUnavailable("not configured")` on an empty `tasks_url`
+(`tasks_app.py:61-62`), so every pipeline test needs it set.
 
 ### 7.2 `tests/e2e/test_cli_entry_points.py` — 2 tests
 
 | Test | What it pins, and what is new |
 | --- | --- |
 | `test_the_registered_commands_are_the_expected_five` | Through `tests/support.py:14`'s `runner`: the set of command names `cli.app` registers equals the literal `{"version", "gmail-login", "outlook-login", "discord-commands", "run"}`. **New:** nothing pins the CLI inventory. 4p pinned every custom id this way; a sixth command should have to be noticed. |
-| `test_the_run_command_polls_one_full_round_and_stops` | `support.run("run")` with `service.run_service`'s openers monkeypatched onto inline `FakeGmail`/`FakeOllama`/`FakeDiscord`/`FakeTasksApp` instances, a no-op `gateway`, and a stop that trips after one round: the exit code is 0, one card reached `FakeDiscord.messages`, and every opened client is closed. **New:** `tests/unit/test_cli_run.py:11,30,39` stubs `run_service` entirely, so the `run` command has never driven a real round. |
+| `test_the_run_command_polls_one_full_round_and_stops` | `support.run("run")` with `gmail.open_gmail`, `extractor.open_model_http`, `discord_post.open_discord_http` and `tasks_app.open_tasks_http` monkeypatched onto inline `FakeGmail`/`FakeOllama`/`FakeDiscord`/`FakeTasksApp` instances, `service.run_gateway` replaced by a no-op, and `service.run_round` replaced by the D13 wrapper — a function that calls the real `service.run_round` with the arguments it was given and then sets the `stop` event it captured from `run_service`'s frame-local, so the loop leaves at `service.py:147` without a signal. The exit code is 0, one card reached `FakeDiscord.messages`, and every opened client is closed. **New:** `tests/unit/test_cli_run.py:11,30,39` stubs `run_service` entirely, so the `run` command has never driven a real round. If the stop event cannot be captured as D13 assumes, that is a spec gap — report it rather than reaching for a signal or a sleep. |
 
 ### 7.3 `tests/unit/test_check_quiet.py` — 1 added test
 
@@ -361,7 +467,19 @@ Appended to `test_only_an_email_meeting_every_condition_is_clearly_dated` (`:142
 
 ### 7.6 Count
 
-7 + 2 + 1 + 10 + 4 = **23 new collected tests**. The suite goes 1896 → **1919**.
+| Source | New collected cases |
+| --- | --- |
+| `tests/e2e/test_approval_flow.py` (§7.1) | 8 |
+| `tests/e2e/test_cli_entry_points.py` (§7.2) | 2 |
+| `tests/unit/test_check_quiet.py` (§7.3) | 1 |
+| `tests/unit/test_read_deadline.py` (§7.4) | 10 |
+| `tests/unit/test_clearly_dated.py` (§7.5) | 4 |
+| **Total** | **25** |
+
+8 + 2 + 1 + 10 + 4 = **25 new collected tests**. The suite goes 1896 → **1921**.
+
+This supersedes the original spec's "23", which was an arithmetic slip: the same five terms with
+seven approval tests sum to 24, not 23. See §9.
 
 ## 8. Acceptance criteria
 
@@ -375,9 +493,15 @@ Every command is run from the repository root with `.venv/bin/python`.
    `tests/e2e/test_cli_entry_points.py`, `tests/unit/test_clearly_dated.py`,
    `tests/unit/test_read_deadline.py`, `tests/unit/test_check_quiet.py`, `tests/sections.toml`,
    `docs/testing.md`, `docs/progress.md`, `docs/roadmap.md` and this spec.
-3. **AC3** — The seven pipeline tests exist with exactly §7.1's names:
-   `.venv/bin/python -m pytest tests/e2e/test_approval_flow.py --collect-only -q` lists seven cases
-   and their names match §7.1 one for one.
+3. **AC3** — The eight pipeline tests exist with exactly §7.1's names:
+   `.venv/bin/python -m pytest tests/e2e/test_approval_flow.py --collect-only -q` lists **eight**
+   cases and their names match §7.1 one for one. In particular it lists
+   `test_a_clearly_dated_email_is_approved_on_one_combined_card`,
+   `test_a_deadline_the_evidence_does_not_support_still_asks_on_a_second_card` and
+   `test_an_undated_email_is_approved_without_a_deadline`, and lists **neither**
+   `test_a_first_card_approval_creates_one_task` nor
+   `test_a_dated_email_is_approved_on_its_second_card`, the two scenarios Revision 2026-12-26 found
+   unreachable.
 4. **AC4** — The two CLI tests exist with exactly §7.2's names, by the same command against
    `tests/e2e/test_cli_entry_points.py`, which lists two cases.
 5. **AC5** — The fourteen boundary cases exist with exactly §7.4's and §7.5's ids:
@@ -389,16 +513,16 @@ Every command is run from the repository root with `.venv/bin/python`.
    `git diff -U0 -- tests/unit/test_clearly_dated.py tests/unit/test_read_deadline.py | grep "^-"`
    returns only the file headers — no removed line of test content — and
    `git diff --diff-filter=RD --name-only HEAD -- tests/` is empty.
-7. **AC7** — The census: a full `.venv/bin/python -m pytest` collects and passes **1919** tests, 1896
-   before the phase, 23 given. The `docs/progress.md` entry reads
-   `- Tests: 1896 -> 1919 (given 23)`. If the observed total differs, the coder reports the actual
+7. **AC7** — The census: a full `.venv/bin/python -m pytest` collects and passes **1921** tests, 1896
+   before the phase, **25** given, itemized in §7.6. The `docs/progress.md` entry reads
+   `- Tests: 1896 -> 1921 (given 25)`. If the observed total differs, the coder reports the actual
    number and names the missing or extra case instead of editing the line to agree.
 8. **AC8** — `tests/sections.toml` has three sections in the order `tooling`, `e2e`, `core`, with the
    `e2e` table exactly as §5 gives it, and the two existing tables byte-identical:
    `git diff -U0 -- tests/sections.toml | grep "^-"` returns only the file header.
 9. **AC9** — The new section works end to end:
    `.venv/bin/python scripts/check.py --section e2e` exits 0, and its printed table contains a row
-   whose name is `e2e` and whose passed count is 9.
+   whose name is `e2e` and whose passed count is **10** (8 from §7.1 plus 2 from §7.2).
 10. **AC10** — `scripts/check.py` is unchanged: `git diff -- scripts/` is empty (D9).
 11. **AC11** — In `tests/unit/test_check_quiet.py`, the only removed line is the old `core` row's
     position inside `FULL_TABLE`: `git diff -U0 -- tests/unit/test_check_quiet.py | grep "^-"` shows
@@ -413,9 +537,12 @@ Every command is run from the repository root with `.venv/bin/python`.
     that no answer or approval row exists for the item, and that the following round POSTs nothing to
     the tasks app. Its docstring names the asymmetry as open and says a later fix must edit the test.
 13. **AC13** — One task per approval, across a restart: in
-    `test_a_restarted_round_sends_the_approved_task_exactly_once`, `len(FakeTasksApp.tasks) == 1`
-    after both rounds, both POSTs carry the same `Idempotency-Key`, and the asserted task body is a
-    literal.
+    `test_a_restarted_round_sends_the_approved_task_exactly_once`, `len(FakeTasksApp.tasks) == 1` and
+    `len(FakeTasksApp.requests) == 2` after both rounds, both POSTs carry the same
+    `Idempotency-Key`, and the asserted task body is a literal. The test holds **one**
+    `FakeTasksApp` across both rounds — `grep -n "FakeTasksApp(" tests/e2e/test_approval_flow.py`
+    shows no second construction inside that test — and reaches the retry through
+    `failures == ["lost-reply"]`, not a plain 500.
 14. **AC14** — Only approved fields leave the service: in every e2e test the asserted
     `FakeTasksApp.tasks` body is a whole literal dict, and no test asserts a substring.
 15. **AC15** — The layer is offline and fake-only (`AGENTS.md` rules 1, 2, 7):
@@ -434,16 +561,35 @@ Every command is run from the repository root with `.venv/bin/python`.
 19. **AC19** — `src/mailroom/deadlines.py` keeps full coverage: it is still listed at
     `scripts/critical_modules.txt:30` and the critical-coverage step of `scripts/check.py` reports no
     missing line or branch for it.
-20. **AC20** — `.venv/bin/python scripts/check.py` ends with `All checks passed.`
+20. **AC20** — The three approval paths are distinct and each really reaches the tasks app
+    (Revision 2026-12-26, D10). In `test_a_clearly_dated_email_is_approved_on_one_combined_card` the
+    posted card's components contain `mr:approve:<item_id>` and **not** `mr:yes:<item_id>`, exactly
+    one press precedes the task, and the asserted task body carries the deadline. In
+    `test_a_deadline_the_evidence_does_not_support_still_asks_on_a_second_card` the posted card
+    contains `mr:yes:<item_id>`, the task appears only after the **second** press, and its body
+    carries the deadline. In `test_an_undated_email_is_approved_without_a_deadline` the card reached
+    after `yes` contains `mr:nodeadline:<item_id>` and **not** `mr:approve:<item_id>`, and the
+    asserted task body carries no deadline. Each of the three asserts a different literal body.
+21. **AC21** — `.venv/bin/python scripts/check.py` ends with `All checks passed.`
 
 ## 9. Risks and open questions
 
-- **`test_a_dated_email_is_approved_on_its_second_card` is the one test whose shape the spec cannot
-  fully fix.** Which card a clearly-dated actionable email produces — the second card or the combined
-  card — follows from `triage.decide` and `discord_post`'s projection, which this spec read only at
-  the level of `clearly_dated`'s contract. The coder reads the posted card from
-  `FakeDiscord.messages` and asserts its literal shape. If the card is not the one §7.1 implies, that
-  is a gap in this spec: stop and report it rather than re-aiming the test.
+- **Resolved, and the reason it happened.** The original spec guessed at the card state machine from
+  `clearly_dated`'s contract alone and named the guess as its first risk. The coder stopped on it, as
+  §9 asked. Revision 2026-12-26 replaced the guess with §5's state table, read out of
+  `discord_post.py`, `checkpoint.py`, `interactions.py`, `interaction_first.py`, `interaction_second.py`
+  and `tasks_app.py`, and all eight §7.1 scenarios were re-checked against it. **The remaining risk
+  is that this re-read missed something too.** Two places where that is most likely: the exact field
+  list of the posted first-card payload, which only `tests/unit/test_checkpoint*.py` pins today; and
+  whether `store.queue_approved()` admits an approval whose answer row was written by
+  `record_combined` on the same press. Both fail loudly and early. The standing instruction holds:
+  if a scenario does not behave as §5's table says, that is a spec gap — stop and report it, do not
+  re-aim the test.
+- **The `run` command's stop event (D13) is the one unverified mechanism.** `cli.run` owns its
+  `threading.Event` and `run_service` closes over it, so the wrapper has to capture it from the
+  arguments `run_round` is called with or from the enclosing frame. The spec did not confirm that it
+  is reachable that way. §7.2 tells the coder to report a gap rather than fall back on a signal or a
+  sleep, either of which would break `AGENTS.md`'s determinism rule.
 - **`test_a_press_from_someone_else_is_quietly_ignored` is a deliberate regression lock.** It freezes
   behaviour the owner has not yet decided on, so the phase that fixes the asymmetry **must edit it**.
   That is the one sanctioned future edit to a test this phase adds.
@@ -451,9 +597,19 @@ Every command is run from the repository root with `.venv/bin/python`.
   unavoidable: the constant is a literal copy of what `scripts/check.py` prints from the real
   `tests/sections.toml`, so a third section must appear in it. The risk is a one-space mismatch; §5
   gives the format string so the coder can derive the row rather than copy it.
-- **1919 is a prediction.** It is 1896 plus the 23 cases §7.6 enumerates. A parametrize id that turns
-  out to be a duplicate of an existing one, or a case the coder finds already covered, changes it.
-  AC7 requires the coder to report the real number and name the difference.
+- **1921 is a prediction, and the previous one was arithmetically wrong.** It is 1896 plus the 25
+  cases §7.6 itemizes. The original spec said 23 where its own five terms summed to 24, and the
+  owner's instruction for this revision carried that slip forward as 24 and 1920; the corrected
+  figures are 25 and 1921, and §7.6 now shows the itemization as a table so the sum can be checked
+  rather than trusted. A parametrize id that turns out to duplicate an existing one, or a case the
+  coder finds already covered, changes it again. AC7 requires the coder to report the real number and
+  name the difference instead of editing the line to agree.
+- **The combined card ignores `drop`.** `interaction_second.combined` answers `drop` with a deferred
+  update and writes nothing (`interaction_second.py:40-42`), while `drop` on a second card writes an
+  approval (`:169`). The combined card does not emit a `drop` button, so the branch is defensive and
+  no e2e test presses it — but the asymmetry is worth a look in the phase that takes up the
+  `_slash`-versus-press question. Noticed while re-reading for Revision 2026-12-26; not this row's
+  work.
 - **Open, deferred again:** the `_slash`-versus-press refusal asymmetry (4p §9, 4q §9, 4r §9, 4s §9),
   which still needs the owner's decision, and a table-driven `_handle` dispatch (4q §9). Both are
   interaction source code; this row touches no `src/` file.

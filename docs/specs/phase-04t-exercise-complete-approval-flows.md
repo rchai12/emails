@@ -68,6 +68,49 @@ state machine**, two of them unreachable, and the test census was miscounted.
 Sections 1, 3, 5, 6, 7, 8 and 9 carry these changes. Section 2 and §4's file list are unchanged —
 the same files are touched, with the same two new test modules.
 
+## Revision 2026-12-26 (second)
+
+Written after the coder implemented most of this spec and stopped on a gap in D13, and after the
+owner answered four more questions. **The coder's uncommitted work stands**: the eight pipeline
+tests in `tests/e2e/test_approval_flow.py`, the inventory test in
+`tests/e2e/test_cli_entry_points.py`, all fourteen deadline parametrize ids, the `e2e` section in
+`tests/sections.toml`, the `FULL_TABLE`/`E2E_TABLE` change and the local empty-suite runner in
+`tests/unit/test_check_quiet.py`, and the `docs/testing.md` additions. All of it matches this spec
+and none of it is to be redone.
+
+**What remains for the resumed coder, and nothing else:**
+
+1. Write `test_the_run_command_polls_one_full_round_and_stops` as the rewritten D13 and §7.2 now
+   describe.
+2. Change the `docs/progress.md` entry's test line to `- Tests: 1896 -> 1921 (given 25)` and its
+   changed-files line to `- Changed files: 9` (see AC2).
+3. The `e2e` section row then shows **10** passed, not 9 (AC9).
+4. Set the 4t row's Status cell in `docs/roadmap.md:125` to `Implemented`, and nothing else on that
+   line's neighbours.
+5. Satisfy the rewritten AC18, which no longer asks for `Reports OK.`
+
+The four corrections this revision makes:
+
+1. **D13 was wrong, and the coder was right to stop.** `run_service`'s openers are keyword-only
+   parameters whose defaults are bound at `def` time (`src/mailroom/service.py:108-113`), and
+   `cli.run` passes none of them (`src/mailroom/cli.py:122`), so reassigning `gmail.open_gmail` as a
+   module attribute cannot affect a real `run` invocation; the test would have reached the real
+   services and the Keychain, which `tests/conftest.py` turns into hard failures. D13 and §7.2 now
+   use the two seams that *are* late-bound, both confirmed by reading the code: `cli.py:10` imports
+   the module and `cli.py:122` resolves `service.run_service` at call time, and `run_service` calls
+   `run_round` as a bare module global (`service.py:158-160`). (Q1-A)
+2. **AC18 asked for something unreachable, and that was this spec's error, not the coder's.**
+   `scripts/check_reports.py` reports nine pre-existing problems at `HEAD`. AC18 now pins that count
+   instead of `Reports OK.`, and §9 names the nine. (Q2-A)
+3. **The local empty-suite runner in `test_the_e2e_section_can_be_run_alone` is required**, not a
+   shortcut, and is now specified in §7.3 and AC11. (Q3-A)
+4. **`- Changed files: 9`** is stated outright in AC2, so the coder's earlier 7 and this spec's file
+   list cannot disagree again. (Q4)
+
+§9's worry about capturing the stop event from a frame is **withdrawn**: the wrapper receives
+`stop=` in its own keyword arguments. The counts are unchanged from Revision 2026-12-26: N = 25, the
+suite 1896 → 1921, the `e2e` section 10.
+
 ## 1. Goal
 
 `tests/e2e/` does not exist. `docs/testing.md:11` has promised the layer since the testing strategy
@@ -148,7 +191,7 @@ e2e` works and a full run reports the layer separately.
 | D10 | Which approval scenarios does §7.1 cover? | Three, one per reachable approval shape: the combined card approved in one press; the second card **with** `approve`, reached because the deadline's evidence does not hold up; and the second card **without** `approve`, approved by `nodeadline`. Eight tests in §7.1, 25 new cases, 1896 → 1921. (Q1-B, Revision 2026-12-26) |
 | D11 | How literal are the card assertions? | `test_an_email_reaches_a_card_and_a_rejection_leaves_no_task` asserts the first card's **whole posted payload** literally. Every other test asserts only the custom ids and labels of the buttons it presses, because `tests/unit/test_checkpoint*.py` already pins each embed's shape and four full fixtures would fail together on any card tweak. (Q2-A) |
 | D12 | Does the follow-up test take a shortcut? | No. It runs the whole chain — email 1 approved and its task sent, email 2 in the same thread, the follow-up card, the `link` press, the link POSTed — with no direct store write. That is four rounds. It is the only test that proves `approved_in_thread` and the `incomplete` hold-back work from real state. (Q3-A) |
-| D13 | How does the `run` command stop? | The test monkeypatches `service.run_round` with a wrapper that calls the real `run_round` and then sets the stop event it captured. No signals: `cli.run` owns its own `threading.Event` (`src/mailroom/cli.py:107`) and `run_service` exits through `while not stop.is_set()` / `stop.wait(...)` (`src/mailroom/service.py:147,167`), which a `CliRunner` test cannot otherwise reach, and signal delivery on a worker thread is not deterministic. The real `run_round`, the real openers and the real teardown all still run. (Q4-A) |
+| D13 | How does the `run` command get fakes, and how does it stop? | **Two monkeypatches, both on late-bound names, and no `src/` change** (Revision 2026-12-26 (second), Q1-A). First, `service.run_service` is replaced by a wrapper that forwards everything it was given to the real `run_service` and adds the fake openers; `cli.py:10` imports the module and `cli.py:122` resolves the attribute at call time, which `tests/unit/test_cli_run.py:23,34,41` already relies on. Second, `service.run_round` is replaced by a wrapper that calls the real `run_round` and then sets the stop event — `run_service` calls `run_round` as a bare module global (`service.py:158-160`), so the replacement takes effect inside the real `run_service`. The stop event needs no frame capture: the first wrapper receives it as `stop=` in its own keyword arguments. No signals, because delivery on a worker thread is not deterministic; `Event.wait` at `service.py:167` returns at once when the event is already set, so nothing sleeps. **What this does not prove:** that the defaults at `service.py:108-113` are the production openers. `tests/unit/test_cli_run.py:18-27` already covers that at the argument level, and §7.2 says so. |
 
 ## 4. Files
 
@@ -423,12 +466,22 @@ The settings fixture sets `MAILROOM_TASKS_URL` to a synthetic `http://127.0.0.1:
 | Test | What it pins, and what is new |
 | --- | --- |
 | `test_the_registered_commands_are_the_expected_five` | Through `tests/support.py:14`'s `runner`: the set of command names `cli.app` registers equals the literal `{"version", "gmail-login", "outlook-login", "discord-commands", "run"}`. **New:** nothing pins the CLI inventory. 4p pinned every custom id this way; a sixth command should have to be noticed. |
-| `test_the_run_command_polls_one_full_round_and_stops` | `support.run("run")` with `gmail.open_gmail`, `extractor.open_model_http`, `discord_post.open_discord_http` and `tasks_app.open_tasks_http` monkeypatched onto inline `FakeGmail`/`FakeOllama`/`FakeDiscord`/`FakeTasksApp` instances, `service.run_gateway` replaced by a no-op, and `service.run_round` replaced by the D13 wrapper — a function that calls the real `service.run_round` with the arguments it was given and then sets the `stop` event it captured from `run_service`'s frame-local, so the loop leaves at `service.py:147` without a signal. The exit code is 0, one card reached `FakeDiscord.messages`, and every opened client is closed. **New:** `tests/unit/test_cli_run.py:11,30,39` stubs `run_service` entirely, so the `run` command has never driven a real round. If the stop event cannot be captured as D13 assumes, that is a spec gap — report it rather than reaching for a signal or a sleep. |
+| `test_the_run_command_polls_one_full_round_and_stops` | Rewritten by Revision 2026-12-26 (second). `support.run("run")` with the two monkeypatches D13 gives. **Wrapper one** replaces `service.run_service`; it is called by `cli.py:122` with `(settings, say=..., stop=...)`, keeps the `stop` it was handed, and calls the real `service.run_service(settings, say=say, stop=stop, ...)` adding **exactly these keywords, whose names are taken from `service.py:108-113`**: `open_gmail`, `open_outlook`, `open_model_http`, `open_discord_http`, `open_tasks_http` and `gateway`. The first returns `GmailClient(account, httpx.Client(transport=httpx.MockTransport(fake.handler)))`; `open_outlook` is supplied too even though the settings name no Outlook account, so a stray account can never reach the real opener (`service.py:129-133`); the three HTTP openers return `httpx.Client` over `httpx.MockTransport` on `FakeOllama`, `FakeDiscord` and `FakeTasksApp`; `gateway` is a no-op callable, so the listener thread does nothing. `restart_wait` is left at its default. **Wrapper two** replaces `service.run_round`; it calls the real `service.run_round` with the arguments it was given and then sets wrapper one's `stop`, so the loop leaves at `service.py:147` after exactly one round. Asserts: the exit code is 0, exactly one card reached `FakeDiscord.messages`, `FakeTasksApp.requests == []`, and the clients are closed by `run_service`'s own `finally` (`service.py:168-171`). **New:** `tests/unit/test_cli_run.py:11,30,39` replaces `run_service` wholesale, so the `run` command has never driven a real round. **Known limit, stated in the test's docstring:** it does not prove that `service.py:108-113`'s defaults are the production openers — `tests/unit/test_cli_run.py:18-27` covers that at the argument level. |
 
 ### 7.3 `tests/unit/test_check_quiet.py` — 1 added test
 
-`test_the_e2e_section_can_be_run_alone`: `--section e2e --quiet` prints `E2E_TABLE` and the summary,
-mirroring the existing `--section core` case at `:99`. Added, not edited.
+`test_the_e2e_section_can_be_run_alone`: `--section e2e --quiet` prints `E2E_TABLE`, then
+`Section e2e: passed.` and the log line, mirroring the existing `--section core` case at `:99`.
+Added, not edited.
+
+**It defines its own `Runner` subclass whose JUnit report is an empty `<testsuite></testsuite>`**,
+and the reason belongs in its docstring. The shared `JUNIT` fixture (`:9`) holds one case in
+`tests.unit.test_a`. With `--section e2e`, `_print_table` filters the section list down to `e2e`
+alone (`scripts/check.py:209-211`), which removes the `core` catch-all, and `section_of` then raises
+`ValueError(f"no section for {path}")` on that case (`:68-72`). The existing `--section core` case
+works only because `core` matches everything. An empty suite is therefore the only fixture that can
+produce a one-row table, and it yields exactly `E2E_TABLE`. The shared `Runner`, `JUNIT`,
+`FULL_TABLE` and `CORE_TABLE` are not reshaped. (Revision 2026-12-26 (second), Q3-A)
 
 ### 7.4 `tests/unit/test_read_deadline.py` — 10 appended parametrize ids
 
@@ -489,10 +542,14 @@ Every command is run from the repository root with `.venv/bin/python`.
    `ls tests/e2e/` prints `test_approval_flow.py` and `test_cli_entry_points.py` and nothing else. No
    `__init__.py`, no `conftest.py`, no helper module (D8).
 2. **AC2** — No production code changed: `git diff --name-only HEAD -- src/` is empty, and
-   `git diff --name-only HEAD` lists only `tests/e2e/test_approval_flow.py`,
-   `tests/e2e/test_cli_entry_points.py`, `tests/unit/test_clearly_dated.py`,
-   `tests/unit/test_read_deadline.py`, `tests/unit/test_check_quiet.py`, `tests/sections.toml`,
-   `docs/testing.md`, `docs/progress.md`, `docs/roadmap.md` and this spec.
+   `git diff --name-only HEAD` lists only these **nine** paths, plus this spec, which `@spec` owns
+   and the coder does not touch:
+   `tests/e2e/test_approval_flow.py`, `tests/e2e/test_cli_entry_points.py`,
+   `tests/unit/test_clearly_dated.py`, `tests/unit/test_read_deadline.py`,
+   `tests/unit/test_check_quiet.py`, `tests/sections.toml`, `docs/testing.md`, `docs/progress.md`,
+   `docs/roadmap.md`. The `docs/progress.md` entry's count line is therefore
+   `- Changed files: 9`, counting those nine and not the spec. `tests/e2e/__pycache__/` is build
+   output and stays untracked; it is not a changed file.
 3. **AC3** — The eight pipeline tests exist with exactly §7.1's names:
    `.venv/bin/python -m pytest tests/e2e/test_approval_flow.py --collect-only -q` lists **eight**
    cases and their names match §7.1 one for one. In particular it lists
@@ -530,7 +587,10 @@ Every command is run from the repository root with `.venv/bin/python`.
     (`test_a_quiet_run_prints_the_tables_and_the_summary`,
     `test_quiet_sections_first_and_alone_log_each_run`,
     `test_without_quiet_the_output_is_as_before`) are byte-identical to `HEAD`. `E2E_TABLE` and
-    `test_the_e2e_section_can_be_run_alone` are additions.
+    `test_the_e2e_section_can_be_run_alone` are additions, and the shared `Runner`, `JUNIT` and
+    `CORE_TABLE` are untouched. The new test defines its own empty-suite `Runner` subclass per §7.3,
+    whose docstring gives the `section_of` reason; `grep -n "testsuite" tests/unit/test_check_quiet.py`
+    shows the empty `<testsuite></testsuite>` only inside that subclass.
 12. **AC12** — The unauthorized press pins today's behaviour (D2):
     `test_a_press_from_someone_else_is_quietly_ignored` asserts `handle_interaction` returns
     `"ignored"`, that the recorded callback type is `DEFERRED_UPDATE` (6) with no message content,
@@ -556,8 +616,20 @@ Every command is run from the repository root with `.venv/bin/python`.
     sections; `git diff -U0 -- docs/testing.md | grep "^-"` shows no removed content line.
 18. **AC18** — Roadmap and progress: `docs/roadmap.md:125`'s Status cell is `Implemented`; lines 5,
     11, 55 and 58 are byte-identical to `HEAD` (`git diff -U0 -- docs/roadmap.md` shows one changed
-    row); `docs/progress.md` has the 4t entry with date, spec path, files changed, the AC7 test line
-    and a check result; and `.venv/bin/python scripts/check_reports.py` prints `Reports OK.`.
+    row); and `docs/progress.md` has the 4t entry with date, spec path, `- Changed files: 9`, the
+    AC7 test line and a check result.
+
+    **The report checker's bar is "unchanged", not "clean"** (Revision 2026-12-26 (second), Q2-A).
+    `.venv/bin/python scripts/check_reports.py` prints `9 problems.` and exits 1 — exactly as it does
+    at `HEAD`, before this phase — and **none of the nine reported lines falls inside the Phase 4t
+    entry**. The original wording demanded `Reports OK.`, which no phase since the workflow moved to
+    `docs/specs/` can produce; §9 names the nine. Run this **before** the verifier writes
+    `docs/reviews/phase-04t-exercise-complete-approval-flows.md`: `_check_reviews` requires a
+    matching `docs/phases/<name>.md` for every review file (`src/mailroom/reports.py:217-221`), so
+    that review will add a **tenth** problem of the same pre-existing kind. That tenth is expected
+    and is not a 4t defect; the verifier records the count it observes and says which of the two
+    states it ran in. Do not pass `--phase`: it looks the spec up under `docs/phases/` only
+    (`reports.py:207-212`) and would add two more problems for the same reason.
 19. **AC19** — `src/mailroom/deadlines.py` keeps full coverage: it is still listed at
     `scripts/critical_modules.txt:30` and the critical-coverage step of `scripts/check.py` reports no
     missing line or branch for it.
@@ -585,11 +657,23 @@ Every command is run from the repository root with `.venv/bin/python`.
   `record_combined` on the same press. Both fail loudly and early. The standing instruction holds:
   if a scenario does not behave as §5's table says, that is a spec gap — stop and report it, do not
   re-aim the test.
-- **The `run` command's stop event (D13) is the one unverified mechanism.** `cli.run` owns its
-  `threading.Event` and `run_service` closes over it, so the wrapper has to capture it from the
-  arguments `run_round` is called with or from the enclosing frame. The spec did not confirm that it
-  is reachable that way. §7.2 tells the coder to report a gap rather than fall back on a signal or a
-  sleep, either of which would break `AGENTS.md`'s determinism rule.
+- **Withdrawn.** The earlier worry about capturing the `run` command's stop event from a frame is
+  gone: wrapper one receives `stop=` in its own keyword arguments (D13, §7.2). Both seams the test
+  uses were confirmed late-bound by reading `cli.py:10,122` and `service.py:158-160`. The residual
+  limit is narrow and stated in the test's docstring — the production defaults at
+  `service.py:108-113` are not exercised by it.
+- **Open, pre-existing, and the reason AC18 changed:** `scripts/check_reports.py` reports **nine**
+  problems at `HEAD` and this spec originally demanded `Reports OK.`, which was an error on `@spec`'s
+  part. Five are progress entries whose fields wrap across lines, which `_one_entry`'s full-line
+  grammar rejects (`src/mailroom/reports.py:285`): Phase 4o's `Changed files`
+  (`docs/progress.md:351-352`), Phase 4p's and Phase 4q's `New public names` (`:360-363`,
+  `:375-378`), and Phase 4r's and Phase 4s's `Tests` lines, which carry a parenthetical the `_TESTS`
+  regex at `reports.py:34` cannot match (`:393-394`, `:414-415`). The other four are the 4p, 4q, 4r
+  and 4s review files, which have no `docs/phases/<name>.md` because specs now live in `docs/specs/`
+  (`reports.py:217-221`). Adding the 4t entry does not change the count — it appends, so the earlier
+  line numbers hold, and the entry itself parses. Fixing the nine means rewriting five finished
+  phases' entries and re-homing four review files; that is its own row, and it belongs beside the
+  `docs/architecture.md` inventory rather than inside a test-layer phase.
 - **`test_a_press_from_someone_else_is_quietly_ignored` is a deliberate regression lock.** It freezes
   behaviour the owner has not yet decided on, so the phase that fixes the asymmetry **must edit it**.
   That is the one sanctioned future edit to a test this phase adds.

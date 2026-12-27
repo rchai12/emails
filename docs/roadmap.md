@@ -2,7 +2,7 @@
 
 ## Build order and acceptance tests
 
-Status (2026-12-27): Done through Phase 4t; next is Phase 5. Phases 0 to 3b and 4a to 4t are done, verified and committed. The owner has verified the [codebase audit](codebase-audit.md); its remediation phases 4e to 4t are done; parked follow-ups remain open. Phase 3c's tasks-app implementation prerequisite now exists; its authenticated integration and cross-check remain to be specified.
+Status (2026-12-27): Done through Phase 4t; next is Phase 5a. Phases 0 to 3b and 4a to 4t are done, verified and committed. The owner has verified the [codebase audit](codebase-audit.md); its remediation phases 4e to 4t are done; parked follow-ups remain open. Phase 3c's tasks-app implementation prerequisite now exists; its authenticated integration and cross-check remain to be specified.
 
 **Status levels** (least to most advanced): planned (scope named below, no spec yet) → specified (spec committed in `docs/specs/`) → implemented (coder finished, `scripts/check.py` passes) → verified (verifier recorded a PASS) → done (verified and committed). A phase is marked "Done" only once all four prior levels are behind it.
 
@@ -56,6 +56,13 @@ Build one stage at a time, and move on only when its test passes. Stage N is Pha
 5. **Yahoo adapter** over IMAP using the same pipeline.
    Test: identical emails give identical verdicts from all three providers; a poll leaves every message unread and unchanged in Yahoo; a `UIDVALIDITY` change creates no duplicates.
    4e to 4t have passed. Reuse provider-neutral sync policy and account dispatch; Yahoo's IMAP/app-password behavior stays provider-specific and must not acquire an OAuth dependency. Add its fake in the provider-specific test module established by 4s. Split the client, sync and service/sign-in work into bounded specs before implementation.
+   Sub-phases (later ones are planned when each is specified):
+   - **5a** the read-only IMAP seam: six read methods over `IMAPClient`, write commands unreachable, `EXAMINE` and `BODY.PEEK` proved on the wire, against a fake IMAP mailbox. Planned.
+   - **5b** the Yahoo client: the app password from the Keychain, inbox only, `UIDVALIDITY`, UID search windows and the header and body reads. Planned.
+   - **5c** Yahoo sync: the `UIDVALIDITY`-and-last-UID bookmark, the `Message-ID` provider id and its fallback, the thread id from `References`, first run (3 days) and catch-up when `UIDVALIDITY` changes. Planned.
+   - **5d** `mailroom yahoo-login`: the app password verified once and stored in the Keychain, with no OAuth. Planned.
+   - **5e** Yahoo in the service: settings, provider registration, each round, alerts and the card footer. Planned.
+   - **5f** stage 5's test: identical verdicts from all three providers, a poll that leaves every message unread, and a `UIDVALIDITY` change that creates no duplicates. Planned.
 6. **Hardening.**
    Test: an email containing instructions ("create 20 tasks") produces at most one junk proposal; an email forging a trusted sender's address is treated as untrusted; an obvious phishing email is flagged and ranked last; a rejected sync bookmark triggers a catch-up with no duplicates and one Discord message; a failed Discord send is retried until it goes through; a flood of emails arrives as ranked digests with none missing, an unanswered card gets one follow-up after 30 minutes and is then listed as pending, launchd restarts the service after it is killed, the email subagent reports on Discord when the service is unreachable, email text is gone after 24 hours while dedup keys remain, and a revoked token or app password raises an alert.
    Start with **6a**, relational integrity, and **6b**, the development report-tool boundary, below. Split the remaining hardening features and owner-run operational checks into later specs; earlier audit repairs do not imply that ranked digests, reminders, launchd packaging or service-monitoring tools already exist.

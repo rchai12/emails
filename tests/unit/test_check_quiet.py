@@ -10,9 +10,11 @@ JUNIT = '<testsuite><testcase classname="tests.unit.test_a" name="test_one"/></t
 FULL_TABLE = (
     "Sections:\n"
     "  tooling         0 passed    0 failed    0 skipped\n"
+    "  e2e             0 passed    0 failed    0 skipped\n"
     "  core            1 passed    0 failed    0 skipped\n"
 )
 CORE_TABLE = "Sections:\n  core            1 passed    0 failed    0 skipped\n"
+E2E_TABLE = "Sections:\n  e2e             0 passed    0 failed    0 skipped\n"
 
 
 class Runner:
@@ -97,6 +99,27 @@ def test_quiet_sections_first_and_alone_log_each_run(
     assert check.main(["--quiet", "--section", "core", "--log-dir", str(tmp_path)], run=alone) == 0
     assert alone.logs == [tmp_path / "section.log"]
     assert capsys.readouterr().out == CORE_TABLE + f"Section core: passed.\nLogs: {tmp_path}\n"
+
+
+def test_the_e2e_section_can_be_run_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class EmptyRunner(Runner):
+        """No e2e test exists in this fixture scenario, so its junit has no testcase."""
+
+        def __call__(self, command: list[str], cwd: Path, log: Path | None = None) -> int:
+            self.logs.append(log)
+            for part in command:
+                if part.startswith("--junitxml="):
+                    Path(part.removeprefix("--junitxml=")).write_text(
+                        "<testsuite></testsuite>", encoding="utf-8"
+                    )
+            return 0
+
+    runner = EmptyRunner()
+    assert check.main(["--quiet", "--section", "e2e", "--log-dir", str(tmp_path)], run=runner) == 0
+    assert runner.logs == [tmp_path / "section.log"]
+    assert capsys.readouterr().out == E2E_TABLE + f"Section e2e: passed.\nLogs: {tmp_path}\n"
 
 
 def test_without_quiet_the_output_is_as_before(

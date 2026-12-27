@@ -7,5 +7,9 @@ name = "tooling"
 patterns = ["unit/test_reports*.py", "unit/test_agent_tools.py", "unit/test_check_quiet.py"]
 
 [[section]]
+name = "e2e"
+patterns = ["e2e/*.py"]
+
+[[section]]
 name = "core"
 patterns = ["*"]

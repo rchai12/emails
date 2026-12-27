@@ -114,6 +114,29 @@ def test_the_constants() -> None:
             datetime(2026, 11, 10, 4, 0, tzinfo=UTC),
             False,
         ),
+        (RECORD, with_deadline(quote="DUE ON NOVEMBER 20 AT 5 PM"), NOW, False),
+        (
+            replace(RECORD, body_text="It is due on November 10 at 10 am. Thanks."),
+            with_deadline(
+                date=date(2026, 11, 10), time=time(10, 0), quote="due on November 10 at 10 am"
+            ),
+            NOW,
+            True,
+        ),
+        (
+            replace(RECORD, body_text="Due on November 20 at 5 pm or 6 pm. Thanks."),
+            with_deadline(quote="Due on November 20 at 5 pm or 6 pm"),
+            NOW,
+            False,
+        ),
+        (
+            replace(RECORD, body_text="It is due on November 10 at 9 am. Thanks."),
+            with_deadline(
+                date=date(2026, 11, 10), time=time(9, 0), quote="due on November 10 at 9 am"
+            ),
+            NOW,
+            False,
+        ),
     ],
     ids=[
         "clearly-dated",
@@ -137,6 +160,10 @@ def test_the_constants() -> None:
         "past-the-window",
         "before-the-sent-day",
         "model-used-the-utc-day",
+        "quote-case-differs-from-the-email",
+        "the-deadline-is-the-sent-day",
+        "quote-names-two-times",
+        "the-deadline-is-exactly-now",
     ],
 )
 def test_only_an_email_meeting_every_condition_is_clearly_dated(

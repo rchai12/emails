@@ -42,6 +42,7 @@ NOV_20 = date(2026, 11, 20)  # a Friday
         ("today by 5 pm", (SENT, time(17, 0))),
         ("tomorrow", (date(2026, 11, 11), None)),
         ("tomorrow (Wednesday)", (date(2026, 11, 11), None)),
+        ("November 10", (SENT, None)),
     ],
     ids=[
         "month-day",
@@ -75,6 +76,7 @@ NOV_20 = date(2026, 11, 20)  # a Friday
         "today",
         "tomorrow",
         "tomorrow-matching-weekday",
+        "the-sent-day-itself",
     ],
 )
 def test_a_quote_naming_one_deadline_is_read(
@@ -108,6 +110,15 @@ def test_a_quote_naming_one_deadline_is_read(
         "by Sat",
         "Nov ٢٠",
         "Nоvember 20",
+        "November 0",
+        "32 November",
+        "Nov 20 at 5:60 pm",
+        "Nov 20 at 0:00 am",
+        "12:30",
+        "24:00",
+        "17:60",
+        "the end of the month",
+        "in two weeks",
     ],
     ids=[
         "empty",
@@ -132,6 +143,15 @@ def test_a_quote_naming_one_deadline_is_read(
         "sat-not-read",
         "arabic-indic-digits",
         "cyrillic-o",
+        "day-zero",
+        "day-over-31-before-its-month",
+        "minute-over-59-on-the-clock",
+        "hour-zero-with-am",
+        "twelve-on-the-24-hour-clock",
+        "hour-over-23",
+        "minute-over-59-on-the-24-hour-clock",
+        "end-of-the-month",
+        "in-two-weeks",
     ],
 )
 def test_a_quote_that_names_no_single_readable_deadline_gives_none(quote: str) -> None:

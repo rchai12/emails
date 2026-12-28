@@ -2,7 +2,7 @@
 
 ## Build order and acceptance tests
 
-Status (2026-12-27): Done through Phase 4t; next is Phase 5a. Phases 0 to 3b and 4a to 4t are done, verified and committed. The owner has verified the [codebase audit](codebase-audit.md); its remediation phases 4e to 4t are done; parked follow-ups remain open. Phase 3c's tasks-app implementation prerequisite now exists; its authenticated integration and cross-check remain to be specified.
+Status (2026-12-28): Done through Phase 5a; next is Phase 5b. Phases 0 to 3b, 4a to 4t and 5a are done, verified and committed. The owner has verified the [codebase audit](codebase-audit.md); its remediation phases 4e to 4t are done; parked follow-ups remain open. Phase 3c's tasks-app implementation prerequisite now exists; its authenticated integration and cross-check remain to be specified.
 
 **Status levels** (least to most advanced): planned (scope named below, no spec yet) → specified (spec committed in `docs/specs/`) → implemented (coder finished, `scripts/check.py` passes) → verified (verifier recorded a PASS) → done (verified and committed). A phase is marked "Done" only once all four prior levels are behind it.
 
@@ -57,7 +57,7 @@ Build one stage at a time, and move on only when its test passes. Stage N is Pha
    Test: identical emails give identical verdicts from all three providers; a poll leaves every message unread and unchanged in Yahoo; a `UIDVALIDITY` change creates no duplicates.
    4e to 4t have passed. Reuse provider-neutral sync policy and account dispatch; Yahoo's IMAP/app-password behavior stays provider-specific and must not acquire an OAuth dependency. Add its fake in the provider-specific test module established by 4s. Split the client, sync and service/sign-in work into bounded specs before implementation.
    Sub-phases (later ones are planned when each is specified):
-   - **5a** the read-only IMAP seam: six read methods over `IMAPClient`, write commands unreachable, `EXAMINE` and `BODY.PEEK` proved on the wire, against a fake IMAP mailbox. Implemented.
+   - **5a** the read-only IMAP seam: six read methods over `IMAPClient`, write commands unreachable, `EXAMINE` and `BODY.PEEK` proved on the wire, against a fake IMAP mailbox. Done.
    - **5b** the Yahoo client: the app password from the Keychain, inbox only, `UIDVALIDITY`, UID search windows and the header and body reads. Planned.
    - **5c** Yahoo sync: the `UIDVALIDITY`-and-last-UID bookmark, the `Message-ID` provider id and its fallback, the thread id from `References`, first run (3 days) and catch-up when `UIDVALIDITY` changes. Planned.
    - **5d** `mailroom yahoo-login`: the app password verified once and stored in the Keychain, with no OAuth. Planned.

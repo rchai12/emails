@@ -24,9 +24,69 @@ transport cannot write to a mailbox.
   on 127.0.0.1"). The `pip install` in §8 AC1 is a **development** action, not a runtime or test one:
   see D4.
 
-Also binding: rule 4, email text stays on this machine — §5's error contract and §7's logging test
-exist because `imapclient` embeds raw server responses in its exception messages and can log protocol
-traffic, and a FETCH response *is* email text.
+Also binding: rule 4, email text stays on this machine — §5's error contract and §7's logging tests
+exist because `imapclient` embeds raw server responses in its exception messages **and hands every
+FETCH response to the logging system**, and a FETCH response *is* email text. See the revision below.
+
+## Revision 2026-12-28
+
+Written after the coder ran §8's AC1 to AC3, stopped on AC3 fact (d) exactly as §9 predicted, and
+the owner answered five more questions (A to E). **No source file was written before the stop**; the
+resumed coder's starting state is in §9's last bullet.
+
+Three of AC3's four facts matched §5. The fourth did not, and verifying it turned up a second,
+larger problem in the same constructor. Both are now fixed here.
+
+1. **`INTERNALDATE` was wrong in §5, and the coder was right to stop.** `IMAPClient.__init__` sets
+   `self.normalise_times = True` unconditionally (`imapclient/imapclient.py:277`) with no constructor
+   parameter; `fetch` passes it to `parse_fetch_response` (`:1423`) and on to
+   `parse_to_datetime(..., normalise=True)` (`response_parser.py:181-189`), which **converts an
+   offset-bearing `INTERNALDATE` to the host's local time and returns it naive**
+   (`datetime_util.py:33-34`, `:39-40`). The original offset is then unrecoverable. §5's old rule —
+   "a naive value is read as UTC with `value.replace(tzinfo=UTC)`" — would have shifted every Yahoo
+   message by the host's UTC offset, and the conversion reads `time.altzone` or `time.timezone`
+   according to the host's **current** DST state rather than the message's
+   (`fixed_offset.py:41-45`), so the same message would parse differently in summer and in winter.
+   The service resolves deadlines from these times: this was a wrong-day bug, not a cosmetic one.
+   **Fix:** `open_connection` sets the documented public attribute `client.normalise_times = False`
+   (`imapclient.py:223-229`: "This attribute can be changed between `fetch()` calls if required"),
+   so `INTERNALDATE` arrives aware with its original offset and the seam converts with
+   `astimezone(UTC)`. A naive value is then only possible from a malformed reply — RFC 3501 makes the
+   zone mandatory — and is a **hard error**, never a guess (Q-A, Q-B).
+2. **`imapclient` routes email text into the logging system, and this spec's check for it was
+   decorative.** `IMAPClient.__init__` ends with `self._imap.debug = 5` and
+   `self._imap._mesg = imaplib_logger.debug` (`imapclient.py:299-300`), unconditionally. At debug
+   level 5 `imaplib` reports every command **and every response line** through `_mesg`, so raw
+   message bodies are passed to `logging.getLogger("imapclient.imaplib")` at DEBUG on every fetch.
+   Its `IMAPlibLoggerAdapter` redacts only `LOGIN` and `AUTHENTICATE` lines (`:2121-2134`) and does
+   nothing about bodies. Nothing is written today only because mailroom configures no handler and
+   `logging.lastResort` is WARNING — one `logging.basicConfig(level=DEBUG)` anywhere in the process
+   would put the owner's mail in a log file, against rule 4. The old AC10 and
+   `test_nothing_raises_the_imapclient_logger_to_debug` asserted `imaplib.Debug == 0`, the **module
+   global**, which `imapclient` never touches; they would have passed on a service that was handing
+   every body to the logging system. That was `@spec`'s error. **Fix:** `open_connection` sets
+   `client._imap.debug = 0` so the text is never formatted, and gives
+   `logging.getLogger("imapclient.imaplib")` `propagate = False` and a `NullHandler` so a future
+   `basicConfig` cannot resurrect it. The `imapclient` connection logger is **not** silenced — it
+   carries the host and connection state, no email text, and is worth keeping (Q-D).
+3. **Tests now fail if the host's time zone is wrong.** The old tests would have passed on a UTC
+   machine while being wrong everywhere else. `tests/integration/test_imap.py` and
+   `tests/integration/test_imap_wire.py` gain a fixture pinning `TZ=Pacific/Chatham` with
+   `time.tzset()`, restored the same way on teardown. Chatham is +12:45/+13:45, so any accidental
+   local conversion moves a result by a non-whole-hour amount that cannot be mistaken for anything
+   else; `TZ=UTC` would have hidden the very bug this revision fixes. A pure conversion test in the
+   unit module covers the same rule with no library in the path (Q-C).
+
+Counts: **25** new tests, not 22; the suite goes 1921 → **1946** (Q-E). §7.1 is 15, §7.2 stays 1 with
+a pinned zone and one added assertion, §7.3 is 9.
+
+**AC numbering is unchanged for AC1 to AC22.** AC3 is marked settled, AC10 is rewritten in place
+around the instance debug flag and the log channel, AC17's total becomes 1946, and the new
+`normalise_times` criterion is appended as **AC23** rather than inserted, so no existing number
+moves. The file list in §4 is unchanged: still twelve paths.
+
+Sections 1, 3 (D11, D12, D16), 4, 5, 6, 7, 8 and 9 carry these changes. The goal, the scope, the
+six-method surface, the error contract and every read-only proof are as they were.
 
 ## 1. Goal
 
@@ -103,13 +163,15 @@ mail as read. Level 3 is the only proof that does not depend on the library beha
 | D7 | Where does the password come from? | `open_connection` takes `user` and `password` as arguments. `mailroom.imap` does **not** import `mailroom.keychain` and knows no secret name; 5d reads `yahoo.<account>.app-password` and 5b passes it in. The same shape as `GmailClient(account, client)` receiving a configured client. AC13 checks the absent import. |
 | D8 | What does the seam expose? | Exactly six read methods — `examine_inbox`, `search_since`, `search_above`, `peek_headers`, `peek_raw`, `close` — and nothing else. The `IMAPClient` instance is a private `_client` attribute. `examine_inbox` takes no folder argument, so no mailbox but `INBOX` is reachable and Yahoo's Bulk folder cannot be opened even by mistake. (Round 2, G) |
 | D9 | How is `EXAMINE` proved? | Three ways, §1's list: structural (§7.3), a recorder stub at the library boundary (§7.1), and **one narrow test driving a real `IMAPClient` with `ssl=False` against a `127.0.0.1` server that captures the literal bytes** (§7.2). The third is beyond `@spec`'s original recommendation and is the owner's explicit choice. `ssl=False` is confined to that one test and forbidden in `src/` by AC14. (Round 2, D) |
-| D10 | How is the connection built? | `IMAPClient(host, port=PORT, ssl=True, ssl_context=ssl.create_default_context(), timeout=TIMEOUT, use_uid=True)` with `PORT = 993` and `TIMEOUT = 30`, every value explicit rather than inherited from the library's defaults. 30 seconds matches `new_http`'s timeout, pinned in `docs/reviews/phase-04c-outlook-login.md:38`. (Round 2, E) |
+| D10 | How is the connection built? | `IMAPClient(host, port=PORT, ssl=True, ssl_context=ssl.create_default_context(), timeout=TIMEOUT, use_uid=True)` with `PORT = 993` and `TIMEOUT = 30`, every value explicit rather than inherited from the library's defaults. 30 seconds matches `new_http`'s timeout, pinned in `docs/reviews/phase-04c-outlook-login.md:38`. The installed 4.3.0 signature accepts every one of those names (`imapclient.py:245-254`). (Round 2, E) |
+| D10a | What happens immediately after construction? | Three settings, before the client is used for anything, all in `open_connection` and all added by Revision 2026-12-28: `client.normalise_times = False` (D16a), `client._imap.debug = 0` and the `imapclient.imaplib` log channel silenced (D12). **Each is beyond the constructor call the owner pinned in round 2 E, and each is separately owner-approved** (Q-A, Q-D). §9 lists them as beyond-approval items. |
 | D11 | How do `imapclient`'s exceptions map? | Caught at the seam: `imapclient.exceptions.IMAPClientError` (the base of its hierarchy), `OSError` (which covers `socket.timeout` and `ConnectionError`) and `ssl.SSLError`. Re-raised as `ImapAuthError` or `ImapError` carrying **constant text plus the account name, and for a command failure one of mailroom's own literal command labels**. Never chained with `from exc`, never formatted into the message, never logged. The reason is rule 4: `imapclient`'s `LoginError` carries the server's raw rejection and a FETCH-time error can carry email text. (Round 2, F) |
-| D12 | Can the library log email text? | `imapclient` logs protocol traffic through its own `logging` logger, and `imaplib` has a module-level `Debug` global. Mailroom configures neither. §7.3's `test_nothing_raises_the_imapclient_logger_to_debug` pins it, and AC15 greps `src/` for any logging configuration. (Round 2, F) |
+| D12 | Can the library log email text? | **Yes, and it does by default — verified in the installed source.** `IMAPClient.__init__` sets `self._imap.debug = 5` and `self._imap._mesg = imaplib_logger.debug` (`imapclient.py:299-300`), so `imaplib` passes every command and every response line — including whole message bodies — to `logging.getLogger("imapclient.imaplib")` at DEBUG. The `IMAPlibLoggerAdapter` redacts `LOGIN` and `AUTHENTICATE` only (`:2121-2134`). `open_connection` therefore sets `client._imap.debug = 0` **and** gives that logger `propagate = False` and a `NullHandler`. The `imapclient` logger itself (`:34`) is left alone: it carries the host and connection state, never email text. §7.3's two log tests and AC10 pin both halves. The earlier claim that "mailroom configures neither" was wrong, and so was the check built on it. (Round 2 F; corrected by Revision 2026-12-28, Q-D) |
 | D13 | What does `FakeImap` guarantee? | It mirrors the six-method surface with its own dataclasses (it imports nothing from mailroom, `docs/testing.md:25`), **records every command as a literal string** in `commands`, and raises `AssertionError` from `__getattr__` for any attribute outside that surface — so `add_flags`, `copy`, `move`, `append`, `delete_messages`, `expunge`, `store`, `select_folder` and `fetch` all fail loudly, including names nobody anticipated. It also refuses to record a body fetch whose item string lacks `.PEEK`. **The authoritative `PEEK` proof is §7.2's wire test**; the fake's check is a mirror that keeps a future seam method honest. (Round 2, G, and the owner's fold-in list) |
 | D14 | Polling or `IDLE`? | Polling, through the existing `mailroom run` loop. No `idle()` call anywhere. (Round 1, F) |
 | D15 | Who edits the roadmap? | A **separate docs-only commit before 5a** applies §10's stage 5 restructure and status line. The 5a coder then changes **only** the `5a` bullet's trailing status word from `Planned.` to `Implemented.`; the status line and the move to `Done.` belong to the commit that carries the verifier's PASS, the house convention recorded in `docs/reviews/phase-04s-organize-fakes-and-behavior-tests.md:51`. (Round 2, H — the owner chose B over `@spec`'s A.) |
-| D16 | What still needs verifying from the library? | Four facts `@spec` could not check (no web access): that `select_folder(folder, readonly=True)` reaches `EXAMINE`; that `fetch` passes `BODY.PEEK[...]` through and returns it under the `b"BODY[]"` key; the exact 4.3.0 constructor signature; and whether `INTERNALDATE` comes back naive-UTC or aware. §8 AC3 makes the coder read the **installed** source and record what it says, and §5's wrapper handles both datetime shapes. Any mismatch with §5 is a spec gap: stop and report (§9). |
+| D16 | What still needs verifying from the library? | **Nothing: all four facts are settled**, read from the installed 4.3.0 by the coder and then by `@spec`. (a) `select_folder(folder, readonly=True)` reaches `EXAMINE`; (b) `fetch` passes `BODY.PEEK[...]` through unchanged and the reply key is `b"BODY[]"`; (c) the constructor signature is `(host, port=None, use_uid=True, ssl=True, stream=False, ssl_context=None, timeout=None)`, accepting every name D10 uses (`imapclient.py:245-254`); (d) **`INTERNALDATE` is normalised to naive host-local time by default** — see D16a. §9 lists the file and line for each. AC3 is complete. |
+| D16a | How does `INTERNALDATE` become a usable instant? | `open_connection` sets `client.normalise_times = False`, a documented public attribute (`imapclient.py:223-229`). `INTERNALDATE` then arrives **aware**, carrying the server's own offset, and `peek_headers` converts it with `astimezone(UTC)`. A naive value is a **hard error** — `ImapError(f"{COMMAND_FAILED}: {account}: headers")`, constant text, no guess — because RFC 3501 makes the zone mandatory, so naive can only mean a malformed reply. The default was unusable: `parse_to_datetime(..., normalise=True)` converts to the host's local zone and drops the offset (`datetime_util.py:33-34`, `:39-40`), using the host's **current** DST state rather than the message's (`fixed_offset.py:41-45`). (Revision 2026-12-28, Q-A and Q-B) |
 
 ## 4. Files
 
@@ -147,7 +209,13 @@ module's tests belong), `tests/conftest.py`, `tests/support.py`, `src/mailroom/m
 ### `src/mailroom/imap.py`
 
 ```python
-"""A read-only IMAP session: EXAMINE the inbox, search by UID, peek without marking mail read."""
+"""A read-only IMAP session: EXAMINE the inbox, search by UID, peek without marking mail read.
+
+`open_connection` also turns off two IMAPClient defaults that are unsafe here: time normalisation,
+which would convert each INTERNALDATE to this machine's local zone and drop the original offset, and
+imaplib's debug channel, which hands every response line — whole message bodies — to the logging
+system. See `docs/specs/phase-05a-read-only-imap-seam.md` §5.
+"""
 
 PORT = 993
 TIMEOUT = 30
@@ -199,6 +267,8 @@ def open_connection(
 ) -> ImapClientConnection: ...
 ```
 
+`LOG_CHANNEL = "imapclient.imaplib"` is a fourth module constant, used only by `_quiet` below.
+
 `ImapClientConnection.__init__` stores `self._account = account` and `self._client = client` and
 does nothing else. **`client` is typed `Any` deliberately**: it is an `imapclient.IMAPClient` in
 production and a recorder stub in tests, and typing it as the concrete class would make the stub a
@@ -212,14 +282,46 @@ lie. The attribute is private, so no caller can reach `add_flags`, `copy`, `move
 | `examine_inbox` | `select_folder(INBOX, readonly=True)` | `InboxState(uid_validity=int(reply[b"UIDVALIDITY"]), uid_next=int(reply[b"UIDNEXT"]), exists=int(reply[b"EXISTS"]))`. A missing key raises `ImapError` with the `COMMAND_FAILED` text and the label `examine`. |
 | `search_since` | `search(["SINCE", day])` | `tuple(sorted(int(uid) for uid in reply))`. IMAP's `SINCE` is **date-only**; narrowing to an exact moment is 5c's job, not the seam's, and the method name says `day`. |
 | `search_above` | `search(["UID", f"{uid + 1}:*"])` | `tuple(sorted(found for found in ... if found > uid))`. The filter is required, not belt-and-braces: IMAP's `n:*` returns the highest existing UID even when it is **below** `n`, so without it an empty inbox tail would re-report the last message every poll. |
-| `peek_headers` | `fetch(list(uids), [_item(fields), "INTERNALDATE"])` where `_item(fields)` is `f"BODY.PEEK[HEADER.FIELDS ({' '.join(fields)})]"` | One `PeekedHeaders` per uid in `uids` order, skipping a uid the reply does not carry. `headers` is the reply's `b"BODY[HEADER.FIELDS (...)]"` value; `internal_date` is normalised per the rule below. Each field is checked against `_FIELD` first; a field that fails raises `ValueError(FIELD_MESSAGE)` **before any command is sent**, so nothing from a caller can be spliced into an IMAP command line. |
+| `peek_headers` | `fetch(list(uids), [_item(fields), "INTERNALDATE"])` where `_item(fields)` is `f"BODY.PEEK[HEADER.FIELDS ({' '.join(fields)})]"` | One `PeekedHeaders` per uid in `uids` order, skipping a uid the reply does not carry. `headers` is the reply's `b"BODY[HEADER.FIELDS (...)]"` value; `internal_date` is the reply's `b"INTERNALDATE"` converted with `astimezone(UTC)`, or a refusal — see the rule below. Each field is checked against `_FIELD` first; a field that fails raises `ValueError(FIELD_MESSAGE)` **before any command is sent**, so nothing from a caller can be spliced into an IMAP command line. |
 | `peek_raw` | `fetch([uid], ["BODY.PEEK[]"])` | `reply[uid][b"BODY[]"]` as `bytes`, or `None` when the reply has no entry for that uid — the message was expunged between the search and the fetch, which is normal and must not raise. |
 | `close` | `logout()` | `None`. Idempotent: the first call sets `self._closed = True`, a second returns at once, and an exception from `logout()` is swallowed — a failed goodbye must not mask the caller's own error or leave a half-closed object. |
 
-**`INTERNALDATE` normalisation.** The wrapper accepts either shape (D16): a naive value is read as UTC
-with `value.replace(tzinfo=UTC)`, an aware one with `value.astimezone(UTC)`. Both branches are covered
-by §7.1. `PeekedHeaders.internal_date` is always timezone-aware UTC, which is what `mail_sync.Fetched`
+**`INTERNALDATE`: the library's default is turned off, and a naive value is refused**
+(Revision 2026-12-28, D16a). `open_connection` sets `client.normalise_times = False` as its first act
+after construction, so `fetch` returns the server's own offset instead of converting to this
+machine's local zone and discarding it (`imapclient.py:277`, `:1423`;
+`response_parser.py:181-189`; `datetime_util.py:33-34`, `:39-40`). `peek_headers` then:
+
+```python
+if found.tzinfo is None:
+    raise ImapError(f"{COMMAND_FAILED}: {self._account}: headers") from None
+internal_date = found.astimezone(UTC)
+```
+
+**There is no naive-to-UTC fallback, and adding one would be a bug.** RFC 3501 makes the zone part of
+`INTERNALDATE`'s grammar, so with normalisation off a naive value can only come from a malformed
+reply; guessing a zone for it would silently move the message in time, and the determinism rule says
+reject rather than repair. Both branches are covered by §7.1, and §7.3's pure test covers the
+conversion with no library in the path. `PeekedHeaders.internal_date` is therefore always
+timezone-aware UTC and always the instant the server recorded, which is what `mail_sync.Fetched`
 needs (`src/mailroom/mail_sync.py:36`).
+
+**Quieting the library's log channel** (D12). `open_connection`'s second and third acts after
+construction, in a small `_quiet(client)` helper:
+
+```python
+client._imap.debug = 0
+channel = logging.getLogger(LOG_CHANNEL)
+channel.propagate = False
+channel.addHandler(logging.NullHandler())
+```
+
+The first stops `imaplib` formatting response lines at all, which is the complete fix — the text
+never reaches a log record. The second is the guard that survives a future `logging.basicConfig`
+elsewhere in the process. `_quiet` is idempotent: it adds a `NullHandler` only when the channel has
+none, so repeated connections do not pile handlers up. `client._imap` is `imapclient`'s private
+attribute and `logging.getLogger` is mailroom's only logging call anywhere; both are deliberate, both
+are owner-approved, and both are named in §9.
 
 **The error contract** (D11). Each method body is:
 
@@ -246,7 +348,12 @@ response; `str(exc)` never reaches a message, a log or a return value. The accou
 variable part, exactly as `keychain.py:30,32` names a secret and nothing more.
 
 `open_connection` catches the same three exception types around both the constructor and the login,
-and nothing else: a `ValueError` from our own field check is a programming error and propagates.
+and nothing else: a `ValueError` from our own field check is a programming error and propagates. Its
+order is fixed and matters: **construct, then `normalise_times = False` and `_quiet(client)`, then
+`login`.** Both settings are in place before the first command crosses the socket, so no reply can
+be parsed with the wrong time rule and no `LOGIN` line can be formatted by `imaplib`'s debug channel
+— `IMAPlibLoggerAdapter` would redact that one line (`imapclient.py:2130-2133`), but the guarantee
+should not rest on the library's redaction list.
 
 ### `tests/fakes/yahoo.py`
 
@@ -285,6 +392,11 @@ Public attributes: `uid_validity`, `messages: dict[int, bytes]`, `internal_dates
 `commands: list[str]`, `closed: bool`. It returns **its own** dataclasses, not mailroom's, because the
 `ImapConnection` protocol is structural and nothing anywhere does an `isinstance` check on it; this is
 how the fake keeps `docs/testing.md:25`'s "imports nothing from `mailroom`".
+
+`add_message` requires a **timezone-aware** `internal_date` and raises `AssertionError("internal_date
+needs a zone")` for a naive one, so the fake cannot hand 5b or 5c a shape the real seam would have
+refused (D16a). `FakeHeaders.internal_date` is that value converted to UTC, matching
+`PeekedHeaders.internal_date`'s contract exactly.
 
 `commands` holds one literal string per call, which is what 5b's and 5c's tests will assert on:
 
@@ -335,7 +447,8 @@ Added after the `send_loop.py` bullet (`:65-66`), in the same style:
 
 ```
 - `imap.py` (the read-only IMAP seam: EXAMINE not SELECT, BODY.PEEK not BODY, no write command
-  reachable, and errors that echo no server text; Phase 5a)
+  reachable, the library's body-logging channel silenced, and errors that echo no server text;
+  Phase 5a)
 ```
 
 ### `docs/decisions.md` row
@@ -343,24 +456,25 @@ Added after the `send_loop.py` bullet (`:65-66`), in the same style:
 Added after the `Gateway library` row (`:48`):
 
 ```
-| IMAP library | `IMAPClient`, wrapped behind a read-only seam of six methods | Its response parsing and UID mode are the fiddly part; the mailbox-writing methods are unreachable because the client instance is private | Standard library `imaplib` |
+| IMAP library | `IMAPClient`, wrapped behind a read-only seam of six methods, with its time normalisation and its imaplib debug channel turned off at connection | Its response parsing and UID mode are the fiddly part; the mailbox-writing methods are unreachable because the client instance is private; the two defaults it ships would localise every message time and pass whole bodies to the logging system | Standard library `imaplib` |
 ```
 
 ### `docs/progress.md` entry
 
 ```
 ## Phase 5a: the read-only IMAP seam (<the date the coder finishes>)
-- Tests: 1921 -> 1943 (given 22)
-- New public names: mailroom.imap.ImapConnection, ImapClientConnection, InboxState, PeekedHeaders, ImapError, ImapAuthError, open_connection, PORT, TIMEOUT, INBOX, SIGN_IN_FAILED, CONNECTION_FAILED, COMMAND_FAILED, FIELD_MESSAGE; tests.fakes.yahoo.FakeImap
+- Tests: 1921 -> 1946 (given 25)
+- New public names: mailroom.imap.ImapConnection, ImapClientConnection, InboxState, PeekedHeaders, ImapError, ImapAuthError, open_connection, PORT, TIMEOUT, INBOX, LOG_CHANNEL, SIGN_IN_FAILED, CONNECTION_FAILED, COMMAND_FAILED, FIELD_MESSAGE; tests.fakes.yahoo.FakeImap
 - Changed files: 12
 - Deviations:
-  - <the pip show output, verbatim on one line, per AC2; and the four D16 facts as the installed source states them, per AC3>
+  - <the pip show output, verbatim on one line, per AC2>
+  - <the two Revision 2026-12-28 corrections as the installed source states them: normalise_times and the imaplib debug channel, per AC3 and AC10>
 - Follow-ups:
   - <the check_reports count, per AC18>
 ```
 
 The `- Tests:` line's shape is what `src/mailroom/reports.py:34` requires. 1921 is 4t's verified total
-(`docs/progress.md:476`). If the observed total is not 1943, the coder reports the actual number and
+(`docs/progress.md:476`). If the observed total is not 1946, the coder reports the actual number and
 names the missing or extra case rather than editing the line to agree (AC17).
 
 ## 6. Data flow
@@ -372,29 +486,39 @@ One read-only session, naming every function. Nothing in this phase calls it yet
    `imapclient.IMAPClient(host, port=993, ssl=True, ssl_context=ssl.create_default_context(),
    timeout=30, use_uid=True)` (D10). `create_default_context()` means certificate verification and
    hostname checking are on, asserted in §7.1 rather than assumed.
-2. **Sign in.** `client.login(user, password)`. On any `IMAPClientError`, `OSError` or `ssl.SSLError`
+2. **Make the client safe before it is used** (D10a, new in Revision 2026-12-28).
+   `client.normalise_times = False`, so `INTERNALDATE` keeps the server's offset instead of being
+   converted to this machine's local zone; then `_quiet(client)` sets `client._imap.debug = 0` and
+   gives the `imapclient.imaplib` logger `propagate = False` and a `NullHandler`, so no response line
+   — no message body — is ever formatted into a log record. Both happen before `login`, so the first
+   command on the socket is already covered.
+3. **Sign in.** `client.login(user, password)`. On any `IMAPClientError`, `OSError` or `ssl.SSLError`
    the client is closed and `ImapAuthError(f"{SIGN_IN_FAILED}: {account}")` is raised, with
    `from None` so the server's rejection text cannot reach a traceback. On success the wrapper
    `ImapClientConnection(account, client)` is returned; the client is private from here on.
-3. **Open the inbox read-only.** `conn.examine_inbox()` calls
+4. **Open the inbox read-only.** `conn.examine_inbox()` calls
    `select_folder("INBOX", readonly=True)` — `EXAMINE`, never `SELECT` — and returns
    `InboxState(uid_validity, uid_next, exists)`. The `uid_validity` is what 5c will compare against
    its stored bookmark; the seam neither stores nor interprets it.
-4. **List.** Either `conn.search_since(day)` (`UID SEARCH SINCE <day>`, whole days only) for a first
+5. **List.** Either `conn.search_since(day)` (`UID SEARCH SINCE <day>`, whole days only) for a first
    run or catch-up, or `conn.search_above(uid)` (`UID SEARCH UID <uid+1>:*`, filtered to strictly
-   greater) to resume. Both return a sorted tuple of UIDs and nothing else.
-5. **Peek the headers.** `conn.peek_headers(uids, fields)` validates each field against `_FIELD`,
+   greater) to resume. Both return a sorted tuple of UIDs and nothing else. `SINCE` is encoded by
+   `format_criteria_date` (`datetime_util.py:67-70`) as `dd-Mon-yyyy` with no time and no zone, and
+   `normalise_times` does not touch this path — but **the server applies `SINCE` in its own
+   timezone**, which is 5c's problem, not the seam's (§9).
+6. **Peek the headers.** `conn.peek_headers(uids, fields)` validates each field against `_FIELD`,
    builds `BODY.PEEK[HEADER.FIELDS (...)]`, asks for it together with `INTERNALDATE`, and returns one
-   `PeekedHeaders` per uid the server answered for, with `internal_date` normalised to aware UTC.
+   `PeekedHeaders` per uid the server answered for, with `internal_date` carried over from the
+   server's own offset by `astimezone(UTC)` — or refused outright if it arrives naive (D16a).
    **No flag changes**, because `PEEK` is what `\Seen` turns on without. 5c uses this to learn each
    message's `Message-ID` before deciding whether it needs the body at all, which is also how dedup
    avoids fetching a body it already has.
-6. **Peek the body.** `conn.peek_raw(uid)` returns the whole RFC 822 message as `bytes`, or `None`
+7. **Peek the body.** `conn.peek_raw(uid)` returns the whole RFC 822 message as `bytes`, or `None`
    when it has gone. Those bytes are what `mime.parse_message` will receive in 5c; the seam does not
-   parse, decode, log or truncate them.
-7. **Close.** `conn.close()` calls `logout()` once, swallows any failure, and is safe to call again.
+   parse, decode, log or truncate them — and after step 2 neither does `imaplib`.
+8. **Close.** `conn.close()` calls `logout()` once, swallows any failure, and is safe to call again.
 
-Steps 3 to 6 are the only commands this code can send. There is no method that moves, copies, flags,
+Steps 4 to 7 are the only commands this code can send. There is no method that moves, copies, flags,
 deletes, expunges, appends or lists folders, and no way to reach one through the wrapper.
 
 ## 7. Tests
@@ -409,7 +533,38 @@ The recorder stub used by §7.1 is file-local to `tests/integration/test_imap.py
 It is **not** added to `tests/fakes/` — it stands in for a third-party class, not for an outside
 system, and `tests/fakes/` holds the latter (`docs/testing.md:19`).
 
-### 7.1 `tests/integration/test_imap.py` — 14 tests
+### 7.0 The pinned time zone (Revision 2026-12-28, Q-C)
+
+`tests/integration/test_imap.py` and `tests/integration/test_imap_wire.py` each define the same
+module-scoped fixture, applied to every test in the file:
+
+```python
+@pytest.fixture(autouse=True)
+def chatham_time() -> Iterator[None]:
+    """Run under a non-UTC, non-whole-hour zone, so a local-time slip cannot hide."""
+    before = os.environ.get("TZ")
+    os.environ["TZ"] = "Pacific/Chatham"
+    time.tzset()
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ["TZ"]
+        else:
+            os.environ["TZ"] = before
+        time.tzset()
+```
+
+Three things about it are deliberate. **`Pacific/Chatham` is +12:45 or +13:45**, so if any code path
+ever falls back to local time the result moves by a non-whole-hour amount that no rounding or
+off-by-one could explain; `TZ=UTC` would have hidden exactly the bug Revision 2026-12-28 fixes.
+**`time.tzset()` is called by hand on the way in and on the way out**, because `monkeypatch.setenv`
+restores the environment variable but not the C library's cached zone — relying on it would leak
+Chatham into every later test in the session. And **the fixture does not use `monkeypatch`** at all,
+so the restore order is explicit rather than dependent on fixture teardown ordering. `time.tzset()`
+is Unix-only, which is fine: `AGENTS.md` says development and deployment are macOS.
+
+### 7.1 `tests/integration/test_imap.py` — 15 tests
 
 | Test | What it pins |
 | --- | --- |
@@ -420,8 +575,9 @@ system, and `tests/fakes/` holds the latter (`docs/testing.md:19`).
 | `test_a_search_above_a_uid_ignores_the_wildcard_tail` | `search_above(41)` calls `search(["UID", "42:*"])`, and a reply of `[41]` — IMAP's `n:*` answering with the highest existing UID below `n` — returns `()`, while `[42, 45]` returns `(42, 45)`. |
 | `test_headers_are_peeked_with_the_requested_fields` | `peek_headers((7, 9), ("DATE", "FROM", "MESSAGE-ID"))` calls `fetch([7, 9], ["BODY.PEEK[HEADER.FIELDS (DATE FROM MESSAGE-ID)]", "INTERNALDATE"])` and returns two `PeekedHeaders` in uid order with the reply's literal header bytes. |
 | `test_a_uid_the_reply_skips_is_left_out` | A reply carrying only uid 7 of the two asked for returns one `PeekedHeaders`, for 7, with no error. |
-| `test_an_internal_date_without_a_zone_is_read_as_utc` | A naive `INTERNALDATE` comes back as the same wall time with `tzinfo=UTC`. |
-| `test_an_internal_date_with_a_zone_becomes_utc` | An aware `INTERNALDATE` at `+02:00` comes back converted to UTC. |
+| `test_the_connection_turns_off_time_normalisation` | **New in Revision 2026-12-28.** After `open_connection`, the recorder's `normalise_times` attribute is `False`, and it was set **before** `login` was called — asserted from the recorder's call order, not just its final state. Without this, every `INTERNALDATE` would be silently localised (D16a). |
+| `test_an_internal_date_without_a_zone_is_refused` | **Renamed, assertion inverted** (was `..._is_read_as_utc`). A naive `INTERNALDATE` in the reply raises `ImapError` whose `str` is exactly `"imap command failed: personal: headers"`. No `PeekedHeaders` is returned and no zone is guessed. |
+| `test_an_internal_date_with_a_zone_becomes_utc` | An aware `INTERNALDATE` at `+02:00` comes back as the same instant in UTC — `13:36:04+02:00` becomes `11:36:04+00:00`. Under §7.0's pinned zone, a local-time slip would give `00:21:04` the next day instead, so this test is the host-zone proof as well. |
 | `test_an_invalid_header_field_is_refused_before_any_command` | `peek_headers((7,), ("DATE", "FROM: x\r\nAPPEND"))` raises `ValueError` whose `str` is exactly `"invalid header field"`, and the recorder's `calls` is **empty** — nothing was sent. Lower case and an over-long field are refused the same way. |
 | `test_a_body_is_peeked_and_returned_as_bytes` | `peek_raw(7)` calls `fetch([7], ["BODY.PEEK[]"])` and returns the reply's `b"BODY[]"` value unchanged, byte for byte, including its CRLFs. |
 | `test_a_message_the_server_no_longer_has_gives_none` | An empty `fetch` reply returns `None` and raises nothing. |
@@ -438,16 +594,25 @@ daemon thread, and speaks the minimum IMAP a session needs: the greeting, `CAPAB
 with a small synthetic message, and `LOGOUT`. It records **every line the client sends**, decoded as
 ASCII, in `self.lines`.
 
-The test constructs the wrapper directly over a real client —
-`ImapClientConnection("personal", imapclient.IMAPClient("127.0.0.1", port=port, ssl=False, use_uid=True, timeout=5))`
-— runs `examine_inbox()`, `search_above(0)`, `peek_headers((1,), ("DATE", "FROM"))`, `peek_raw(1)` and
-`close()`, and asserts on the captured lines:
+The test runs under §7.0's pinned `Pacific/Chatham` zone. It constructs the wrapper over a real
+client — `imapclient.IMAPClient("127.0.0.1", port=port, ssl=False, use_uid=True, timeout=5)`, with
+`normalise_times = False` and `_quiet` applied exactly as `open_connection` does, since
+`open_connection` itself always builds a TLS client — runs `examine_inbox()`, `search_above(0)`,
+`peek_headers((1,), ("DATE", "FROM"))`, `peek_raw(1)` and `close()`, and asserts on the captured
+lines:
 
 - one line contains `"EXAMINE INBOX"`;
 - one line contains `"BODY.PEEK[HEADER.FIELDS (DATE FROM)]"` and one contains `"BODY.PEEK[]"`;
 - **no** line contains `"SELECT "`, `" STORE"`, `" COPY"`, `" MOVE"`, `"EXPUNGE"` or `"APPEND"`;
 - **no** line contains `"BODY["` that is not preceded by `"BODY.PEEK["` — asserted by removing every
   `"BODY.PEEK["` occurrence from the joined transcript and then asserting `"BODY["` is absent.
+
+**And one assertion about the answer, not the question** (Revision 2026-12-28): the server's
+`UID FETCH` reply carries `INTERNALDATE "20-Nov-2026 13:36:04 +0200"`, and the returned
+`PeekedHeaders.internal_date` must equal `datetime(2026, 11, 20, 11, 36, 4, tzinfo=UTC)` exactly.
+This is the only place the whole chain — real `imapclient`, real `imaplib`, real socket, real
+response parser — is proved to produce the right instant, and under Chatham the old default would
+have produced a naive `2026-11-21 00:21:04` instead.
 
 `ssl=False` appears **only here**, and only because a TLS listener would need a certificate to prove
 something about plaintext command bytes. `no_network` permits the bind and connect because the host is
@@ -457,7 +622,7 @@ The server thread is joined in a `finally`, and the socket closed, so no test le
 This is the one test in the phase that would catch an `imapclient` release changing what `readonly=True`
 means.
 
-### 7.3 `tests/unit/test_imap_read_only.py` — 7 tests
+### 7.3 `tests/unit/test_imap_read_only.py` — 9 tests
 
 | Test | What it pins |
 | --- | --- |
@@ -466,31 +631,42 @@ means.
 | `test_the_imapclient_instance_stays_private` | `"_client" in vars(conn)`, and no public attribute of `conn` returns the client object — checked by iterating the public names and asserting none `is` the stub. |
 | `test_the_fake_refuses_every_write_command` | The same parametrized name list against `FakeImap`: each raises `AssertionError` whose `str` is `f"mail is read-only: {name}"`, and `fake.commands` stays empty. |
 | `test_the_fake_records_every_command_literally` | A `FakeImap` with two synthetic messages, driven through all six read methods, has `commands` equal to the literal six-element list in §5's table, and `messages`/`internal_dates` unchanged by any read. |
-| `test_nothing_raises_the_imapclient_logger_to_debug` | After `import mailroom.imap`: `logging.getLogger("imapclient").level == logging.NOTSET`, that logger has no handler, and `imaplib.Debug == 0`. (D12) |
+| `test_the_imaplib_debug_channel_is_off` | **New in Revision 2026-12-28, replacing `test_nothing_raises_the_imapclient_logger_to_debug`.** After `open_connection` against the recorder, the client's `_imap.debug` is `0`. The old test asserted `imaplib.Debug == 0` — the **module global**, which `imapclient` never sets — and so would have passed while the instance sat at the `5` that `imapclient.py:299` assigns. (D12) |
+| `test_the_imapclient_imaplib_log_emits_nothing` | **New in Revision 2026-12-28.** After `open_connection`: `logging.getLogger("imapclient.imaplib").propagate is False` and it has at least one `NullHandler`; and with `logging.basicConfig(level=logging.DEBUG)` applied to a fresh root handler captured by `caplog`, a synthetic `_mesg`-style call on that channel reaches **no** record. The `imapclient` connection logger (`"imapclient"`) is checked to be **untouched** — `level == logging.NOTSET` and `propagate is True` — because D12 silences only the body-carrying channel. The test restores root logging in a `finally`. |
+| `test_an_internal_date_becomes_the_same_instant_in_utc` | **New in Revision 2026-12-28 (Q-C), the pure conversion test.** No `imapclient` and no connection: the `astimezone(UTC)` rule and the naive refusal are exercised directly on `datetime` values, parametrized over `+02:00`, `-08:00`, `+12:45` and `+00:00`, each asserting the exact expected UTC instant, plus one naive value asserting `ImapError`. This is the layer that keeps the rule readable if the library ever changes shape again. |
 | `test_the_yahoo_fake_imports_nothing_from_mailroom` | `ast.parse` of `tests/fakes/yahoo.py`: no `Import` or `ImportFrom` node names a module starting with `mailroom`. (`docs/testing.md:25`) |
 
 ### 7.4 Count
 
 | Source | New collected cases |
 | --- | --- |
-| `tests/integration/test_imap.py` (§7.1) | 14 |
+| `tests/integration/test_imap.py` (§7.1) | 15 |
 | `tests/integration/test_imap_wire.py` (§7.2) | 1 |
-| `tests/unit/test_imap_read_only.py` (§7.3) | 7 |
-| **Total** | **22** |
+| `tests/unit/test_imap_read_only.py` (§7.3) | 9 |
+| **Total** | **25** |
 
-14 + 1 + 7 = **22 new collected tests**. The suite goes 1921 → **1943**.
+15 + 1 + 9 = **25 new collected tests**. The suite goes 1921 → **1946**.
+
+Revision 2026-12-28 moved this from 22 and 1943: §7.1 gained
+`test_the_connection_turns_off_time_normalisation` (a rename does not change the count), and §7.3
+gained `test_the_imaplib_debug_channel_is_off` and `test_the_imapclient_imaplib_log_emits_nothing`
+in place of one test, plus `test_an_internal_date_becomes_the_same_instant_in_utc`.
 
 Parametrized cases are counted as one each in the table above only where the parametrize list is the
 test's whole body; `test_no_write_command_exists_on_the_connection`,
 `test_the_fake_refuses_every_write_command` and `test_a_failure_names_only_the_account_and_the_command`
-collect one case **per id**. The coder reports the observed total and, if it is not 1943, which
-parametrize expansion accounts for the difference, rather than editing the line (AC17). This is the
-one number in the spec most likely to need correcting, and §9 says so.
+collect one case **per id**, as do the four-zone ids of
+`test_an_internal_date_becomes_the_same_instant_in_utc`. The coder reports the observed total and,
+if it is not 1946, which parametrize expansion accounts for the difference, rather than editing the
+line (AC17). This is the one number in the spec most likely to need correcting, and §9 says so.
 
 ## 8. Acceptance criteria
 
-Every command runs from the repository root with `.venv/bin/python`. AC1 to AC3 are the numbered
-install steps and run **before** any other work.
+Every command runs from the repository root with `.venv/bin/python`. **AC1, AC2 and AC3 are already
+done** — the coder ran them, the facts are settled in D16 and D16a, and the resumed coder does not
+repeat them (§9's last bullet). Revision 2026-12-28 kept every number from AC1 to AC22: AC3 is
+marked complete, AC10 is rewritten in place, AC17's total changed, and the new criterion is
+appended as AC23.
 
 1. **AC1 — The dependency is declared and installed, and nothing else moved.** `pyproject.toml:6-12`
    gains exactly the line `    "IMAPClient>=4.3,<5",`; `git diff -U0 -- pyproject.toml | grep "^-"`
@@ -506,19 +682,23 @@ install steps and run **before** any other work.
    holds: `.venv/bin/python -m pip list --format=freeze` is the same set as before this phase **plus
    `IMAPClient==4.3.0` only**. `pygame_ce==2.5.8` is in that list already and is **pre-existing**, not
    this phase's doing — it is in no `pyproject.toml` entry today.
-3. **AC3 — The four unverified library facts are checked against the installed source, and recorded.**
-   The coder reads the installed `imapclient` and records, in the `docs/progress.md` entry, with file
-   and line: (a) that `select_folder(folder, readonly=True)` reaches `EXAMINE`; (b) that `fetch`
-   passes a `BODY.PEEK[...]` item through unchanged and that the reply key is `b"BODY[]"`; (c) the
-   `IMAPClient.__init__` signature, confirming `port`, `ssl`, `ssl_context`, `timeout` and `use_uid`
-   are accepted as D10 names them; (d) whether `INTERNALDATE` arrives naive or aware. **Any mismatch
-   with §5 is a spec gap: stop and report, do not re-aim the code** (D16, §9).
+3. **AC3 — The four library facts are checked against the installed source, and recorded. Done.**
+   The coder read the installed `imapclient` and reported: (a) `select_folder(folder, readonly=True)`
+   reaches `EXAMINE`; (b) `fetch` passes a `BODY.PEEK[...]` item through unchanged and the reply key
+   is `b"BODY[]"`; (c) the constructor signature accepts every name D10 uses
+   (`imapclient.py:245-254`); (d) **`INTERNALDATE` is normalised to naive host-local time by
+   default**, which contradicted §5 and is now fixed by D16a. Verifying (d) also turned up the
+   logging hazard in D12. All five findings carry the file and line references in §9, and they go
+   into the `docs/progress.md` entry. **The resumed coder does not redo this step.** The standing
+   rule still holds for anything else: a mismatch with §5 is a spec gap — stop and report, do not
+   re-aim the code.
 4. **AC4 — The module exists with exactly §5's public surface.**
    `.venv/bin/python -c "import mailroom.imap as m; print(sorted(n for n in dir(m) if not n.startswith('_')))"`
    lists `COMMAND_FAILED`, `CONNECTION_FAILED`, `FIELD_MESSAGE`, `INBOX`, `ImapClientConnection`,
-   `ImapConnection`, `ImapError`, `ImapAuthError`, `InboxState`, `PORT`, `PeekedHeaders`,
-   `SIGN_IN_FAILED`, `TIMEOUT`, `open_connection` and the imported names it needs, and **no other
-   mailroom-defined name**. `PORT == 993`, `TIMEOUT == 30`, `INBOX == "INBOX"`.
+   `ImapConnection`, `ImapError`, `ImapAuthError`, `InboxState`, `LOG_CHANNEL`, `PORT`,
+   `PeekedHeaders`, `SIGN_IN_FAILED`, `TIMEOUT`, `open_connection` and the imported names it needs,
+   and **no other mailroom-defined name**. `PORT == 993`, `TIMEOUT == 30`, `INBOX == "INBOX"`,
+   `LOG_CHANNEL == "imapclient.imaplib"`.
 5. **AC5 — `EXAMINE`, never `SELECT`, at the library boundary.** In
    `tests/integration/test_imap.py`, `test_the_inbox_is_opened_read_only` asserts the recorded call is
    exactly `("select_folder", ("INBOX",), {"readonly": True})`. And
@@ -540,8 +720,18 @@ install steps and run **before** any other work.
    passes, and `grep -nE "from exc|from error|str\(exc|\{exc|%s|format\(" src/mailroom/imap.py`
    returns nothing: every `raise` inside an `except` ends `from None`, and no exception's text is
    interpolated.
-10. **AC10 — Nothing is logged.** `grep -nE "logging|logger|print\(|Debug" src/mailroom/imap.py`
-    returns nothing, and `test_nothing_raises_the_imapclient_logger_to_debug` passes.
+10. **AC10 — No email text can reach a log** (rewritten by Revision 2026-12-28; the old wording
+    checked `imaplib.Debug`, a module global `imapclient` never sets, and would have passed on a
+    service that was logging every body). Three checks:
+    (i) `test_the_imaplib_debug_channel_is_off` and `test_the_imapclient_imaplib_log_emits_nothing`
+    pass.
+    (ii) `grep -n "logging" src/mailroom/imap.py` shows **only** the `import logging` line and the
+    `_quiet` helper's three lines — `getLogger(LOG_CHANNEL)`, `propagate = False` and
+    `addHandler(logging.NullHandler())` — and
+    `grep -nE "print\(|\.info\(|\.debug\(|\.warning\(|\.error\(|basicConfig|setLevel" src/mailroom/imap.py`
+    returns nothing: mailroom silences a channel, it never writes to one.
+    (iii) `grep -n "_imap" src/mailroom/imap.py` shows exactly one occurrence,
+    `client._imap.debug = 0` inside `_quiet`.
 11. **AC11 — The seam is six methods and the client is private.**
     `test_the_seam_exposes_only_read_methods` and `test_the_imapclient_instance_stays_private` pass;
     `grep -n "self\._client" src/mailroom/imap.py` shows the attribute is only ever used inside
@@ -567,9 +757,9 @@ install steps and run **before** any other work.
 16. **AC16 — The named tests exist.**
     `.venv/bin/python -m pytest tests/integration/test_imap.py tests/integration/test_imap_wire.py tests/unit/test_imap_read_only.py --collect-only -q`
     lists every test name in §7.1, §7.2 and §7.3, one for one, with no extra test function.
-17. **AC17 — The census.** A full `.venv/bin/python -m pytest` collects and passes **1943**, from
-    1921 before the phase, **22** given, itemized in §7.4. The `docs/progress.md` line reads
-    `- Tests: 1921 -> 1943 (given 22)`. If the observed total differs, the coder reports the actual
+17. **AC17 — The census.** A full `.venv/bin/python -m pytest` collects and passes **1946**, from
+    1921 before the phase, **25** given, itemized in §7.4. The `docs/progress.md` line reads
+    `- Tests: 1921 -> 1946 (given 25)`. If the observed total differs, the coder reports the actual
     number and which parametrize expansion explains it, and does not edit the line to agree.
 18. **AC18 — The report checker is unchanged, not clean.** The coder runs
     `.venv/bin/python scripts/check_reports.py` **before touching anything**, records the count it
@@ -581,7 +771,7 @@ install steps and run **before** any other work.
 19. **AC19 — Documentation.** `docs/decisions.md` has §5's IMAP-library row after the
     `Gateway library` row; `docs/testing.md` has §5's critical-modules bullet; `docs/progress.md` has
     the Phase 5a entry with the date, the spec path, `- Changed files: 12`, the AC17 test line, the
-    AC2 `pip show` output and the AC3 findings.
+    AC2 `pip show` output and the AC3 findings, including the two Revision 2026-12-28 corrections.
 20. **AC20 — The roadmap.** Only the `5a` bullet's trailing word changes, `Planned.` → `Implemented.`:
     `git diff -U0 -- docs/roadmap.md` shows exactly one changed line, and `docs/roadmap.md:5`, `:11`
     and every other stage 5 bullet are byte-identical to `HEAD` (D15).
@@ -592,16 +782,48 @@ install steps and run **before** any other work.
     `tests/unit/test_imap_read_only.py`, `scripts/critical_modules.txt`, `docs/testing.md`,
     `docs/decisions.md`, `docs/progress.md`, `docs/roadmap.md`.
 22. **AC22 — `.venv/bin/python scripts/check.py` ends with `All checks passed.`**
+23. **AC23 — Times are the server's, not this machine's** (added by Revision 2026-12-28; appended
+    rather than inserted so AC1 to AC22 keep their numbers).
+    (i) `grep -n "normalise_times" src/mailroom/imap.py` shows exactly one occurrence,
+    `client.normalise_times = False`, inside `open_connection` and **before** the `login` call.
+    (ii) `test_the_connection_turns_off_time_normalisation`,
+    `test_an_internal_date_with_a_zone_becomes_utc`, `test_an_internal_date_without_a_zone_is_refused`
+    and `test_an_internal_date_becomes_the_same_instant_in_utc` all pass.
+    (iii) `grep -n "replace(tzinfo" src/mailroom/imap.py` returns **nothing**: there is no
+    naive-to-UTC fallback anywhere, by design (D16a).
+    (iv) The whole suite passes with the host in a non-UTC zone, which §7.0's fixture forces for the
+    two IMAP integration modules regardless of the machine's own setting:
+    `grep -n "Pacific/Chatham" tests/integration/test_imap.py tests/integration/test_imap_wire.py`
+    shows the fixture in both files, and `grep -n "tzset" tests/integration/test_imap*.py` shows it
+    called on both the setup and the teardown side.
+    (v) `tests/integration/test_imap_wire.py` asserts the end-to-end instant
+    `datetime(2026, 11, 20, 11, 36, 4, tzinfo=UTC)` from an `INTERNALDATE` of
+    `"20-Nov-2026 13:36:04 +0200"`, through the real library (§7.2).
 
 ## 9. Risks and open questions
 
-- **`@spec` could not verify the library and says so.** `@spec` had no web access in the session that
-  wrote this spec; its subagent with web tools was refused. Every package fact in D3 is the **owner's**
-  verification of the PyPI JSON on 2026-12-27, and the four API facts in D16 are `@spec`'s recollection,
-  explicitly unverified. That is why AC3 makes the coder read the installed source and record what it
-  finds, and why §7.2 proves the wire bytes empirically rather than trusting documentation. **The
-  likeliest spec gap in this phase is a signature or reply-key detail in §5.** If one does not match
-  the installed 4.3.0, that is a spec gap: stop and report it, do not improvise a shim.
+- **Verified from the installed 4.3.0 source** (Revision 2026-12-28). `@spec` had no web access and
+  said so; the gap was closed by reading
+  `.venv/lib/python3.12/site-packages/imapclient/`, first by the coder and then by `@spec`. Package
+  metadata in D3 remains the **owner's** verification of the PyPI JSON on 2026-12-27. The five code
+  facts are now settled:
+
+  | Fact | Where | Outcome |
+  | --- | --- | --- |
+  | (a) `select_folder(folder, readonly=True)` issues `EXAMINE` | `imapclient.py:840`, into `imaplib`'s `select` | Matches §5 |
+  | (b) `BODY.PEEK[...]` passes through; reply key is `b"BODY[]"` | `imapclient.py:1423` → `response_parser.py:109-158` | Matches §5 |
+  | (c) Constructor signature `(host, port=None, use_uid=True, ssl=True, stream=False, ssl_context=None, timeout=None)` | `imapclient.py:245-254` | Matches D10 |
+  | (d) `INTERNALDATE` is normalised to **naive host-local** by default | `imapclient.py:277`, `:1423`; `response_parser.py:181-189`; `datetime_util.py:14-36`, `:39-40`; `fixed_offset.py:41-45` | **Contradicted §5**; fixed by D16a |
+  | (e) Every response line is passed to the logging system | `imapclient.py:299-300`, adapter at `:2121-2134` | **Not previously known**; fixed by D12 |
+
+  `normalise_times` being a documented, caller-settable public attribute is stated in the class
+  docstring at `imapclient.py:223-229`. The `SEARCH` encoder, `format_criteria_date`
+  (`datetime_util.py:67-70`), emits `dd-Mon-yyyy` and is untouched by normalisation.
+  **The remaining risk is what nobody thought to check.** Two facts are still trusted rather than
+  proved: that nothing else in the library mutates process-wide state at construction, and that a
+  4.x patch will not change what `readonly=True` sends. §7.2's wire test is the only guard against
+  the second. Anything that does not behave as §5 says is a spec gap: stop and report it, do not
+  improvise a shim.
 - **`@spec` recommended stdlib `imaplib` and the owner chose `IMAPClient`.** The decision is recorded
   (D1) and this spec implements it fully. The residual concern is narrow and worth stating once: a
   `<5` upper bound lets a future 4.x patch change what `readonly=True` sends, and only §7.2's wire
@@ -610,10 +832,22 @@ install steps and run **before** any other work.
 - **`imapclient` wraps `imaplib`; it does not replace it.** The dependency buys response parsing,
   search-criteria encoding and UID mode. Transport, TLS, timeouts, error text and the read-only
   surface are still mailroom's own code, and that is deliberate: those are the parts rules 3, 4 and 6
-  bear on.
-- **1943 is a prediction.** It is 1921 plus §7.4's 22, and three of those tests are parametrized, so
+  bear on. Revision 2026-12-28 widened this slightly in practice: the library also **instruments
+  `imaplib` and localises times** on the instance it builds, so `open_connection` now undoes two of
+  its defaults as well as configuring it. A library that changes global-ish state in its constructor
+  is worth remembering when 5b reviews any further `IMAPClient` feature.
+- **1946 is a prediction.** It is 1921 plus §7.4's 25, and four of those tests are parametrized, so
   the real collected count depends on how many ids the coder writes for each. AC17 tells the coder to
   report rather than adjust.
+- **For 5c, from this phase's reading, not a 5a task:** IMAP's `SEARCH SINCE` takes a **date, not an
+  instant** (`format_criteria_date`, `datetime_util.py:67-70`), and **the server applies it in the
+  server's own timezone**, which is not the owner's and not UTC. So `search_since(day)` returns a
+  window that is both coarser and shifted relative to the 3-day first run and the 1-hour catch-up
+  overlap `mail_sync` works in (`src/mailroom/mail_sync.py:12-14`). **5c must widen the day it asks
+  for and then filter exactly on `PeekedHeaders.internal_date`**, which is now a true UTC instant and
+  can be compared directly with `clock.now()`. Filtering on the search result alone would drop mail
+  near the boundary or re-read a day of it. The seam deliberately does none of this: its method is
+  named `search_since(day)` for that reason.
 - **Beyond the roadmap row, each owner-approved and flagged here:**
   1. **A new runtime dependency** (D1-D5). The roadmap row says nothing about one, and `AGENTS.md`
      requires asking. The owner approved `IMAPClient` explicitly after `@spec` recommended against it.
@@ -631,6 +865,14 @@ install steps and run **before** any other work.
      `docs/testing.md:29` requires it, but neither file is named by the roadmap row.
   7. **The roadmap restructure is a separate commit before this phase** (D15, §10). The 5a coder must
      not apply §10.
+  8. **`client.normalise_times = False`** (D10a, D16a, AC23), one line beyond the constructor call
+     the owner pinned in round 2 E. Added by Revision 2026-12-28 and separately approved (Q-A).
+  9. **`client._imap.debug = 0` and the silenced log channel** (D10a, D12, AC10). Two things beyond
+     anything approved earlier: it touches **`imapclient`'s private `_imap` attribute**, and it is
+     **mailroom's first and only `logging` call anywhere in `src/`**. Both are documented in
+     `imap.py`'s module docstring and in the `docs/decisions.md` row, and both are separately
+     approved (Q-D). A reviewer should read them as deliberate, not as drift — and if a later phase
+     adds real logging to the service, this channel must stay silenced.
 - **What this phase deliberately leaves unproven.** Nothing here connects to Yahoo, so "a poll leaves
   every message unread and unchanged in Yahoo" (the stage 5 test, `docs/roadmap.md:57`) is proved
   against a fake and a local socket only. The owner runs the real check after 5e, as
@@ -642,6 +884,12 @@ install steps and run **before** any other work.
   client union (`:337`) widen in **5e**; Yahoo gets no `AUTHSERV_IDS` entry, so Yahoo senders are
   never header-verified, which follows Outlook's precedent and is recorded as a hardening item (round
   1, E); and the `scripts/check_reports.py` backlog belongs to 6b (AC18).
+- **The resumed coder's starting state** (Revision 2026-12-28). `IMAPClient==4.3.0` is installed in
+  `.venv`, `pip show` reports an empty `Requires:`, and `pyproject.toml` already carries the one
+  dependency line and is the **only** modified file in the tree. The 1921 baseline is recorded.
+  **AC1, AC2 and AC3 are complete** and are not repeated; AC3's four facts are settled as D16, D16a
+  and this section state them. No `src/` file, no test file and no fake has been written yet. Work
+  resumes at AC4 with §5 as revised, and the first thing to write is `src/mailroom/imap.py`.
 
 ## 10. Appendix: the roadmap restructure (a separate docs-only commit, applied before 5a)
 

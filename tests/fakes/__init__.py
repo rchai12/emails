@@ -7,6 +7,7 @@ from tests.fakes.graph import FakeGraph
 from tests.fakes.keychain import FakeKeychain
 from tests.fakes.model import FakeOllama
 from tests.fakes.tasks import FakeTasksApp
+from tests.fakes.yahoo import FakeImap
 
 __all__ = [
     "FakeDiscord",
@@ -14,6 +15,7 @@ __all__ = [
     "FakeGatewayConnection",
     "FakeGmail",
     "FakeGraph",
+    "FakeImap",
     "FakeKeychain",
     "FakeOllama",
     "FakeTasksApp",

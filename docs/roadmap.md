@@ -57,7 +57,7 @@ Build one stage at a time, and move on only when its test passes. Stage N is Pha
    Test: identical emails give identical verdicts from all three providers; a poll leaves every message unread and unchanged in Yahoo; a `UIDVALIDITY` change creates no duplicates.
    4e to 4t have passed. Reuse provider-neutral sync policy and account dispatch; Yahoo's IMAP/app-password behavior stays provider-specific and must not acquire an OAuth dependency. Add its fake in the provider-specific test module established by 4s. Split the client, sync and service/sign-in work into bounded specs before implementation.
    Sub-phases (later ones are planned when each is specified):
-   - **5a** the read-only IMAP seam: six read methods over `IMAPClient`, write commands unreachable, `EXAMINE` and `BODY.PEEK` proved on the wire, against a fake IMAP mailbox. Planned.
+   - **5a** the read-only IMAP seam: six read methods over `IMAPClient`, write commands unreachable, `EXAMINE` and `BODY.PEEK` proved on the wire, against a fake IMAP mailbox. Implemented.
    - **5b** the Yahoo client: the app password from the Keychain, inbox only, `UIDVALIDITY`, UID search windows and the header and body reads. Planned.
    - **5c** Yahoo sync: the `UIDVALIDITY`-and-last-UID bookmark, the `Message-ID` provider id and its fallback, the thread id from `References`, first run (3 days) and catch-up when `UIDVALIDITY` changes. Planned.
    - **5d** `mailroom yahoo-login`: the app password verified once and stored in the Keychain, with no OAuth. Planned.

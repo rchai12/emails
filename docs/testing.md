@@ -64,6 +64,9 @@ A bug here lets the service leak a secret or email text, act without approval, o
   link; Phase 4q)
 - `send_loop.py` (the shared queued-delivery driver: iteration, the status/id branches and the
   counts every destination reports; Phase 4r)
+- `imap.py` (the read-only IMAP seam: EXAMINE not SELECT, BODY.PEEK not BODY, no write command
+  reachable, the library's body-logging channel silenced, and errors that echo no server text;
+  Phase 5a)
 
 ## Commands
 

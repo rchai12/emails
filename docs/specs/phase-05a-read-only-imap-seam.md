@@ -88,6 +88,48 @@ moves. The file list in §4 is unchanged: still twelve paths.
 Sections 1, 3 (D11, D12, D16), 4, 5, 6, 7, 8 and 9 carry these changes. The goal, the scope, the
 six-method surface, the error contract and every read-only proof are as they were.
 
+## Revision 2026-12-28 (second)
+
+**Wording only. Phase 5a stays `Done`** (verified PASS, commit `e5388f4`; roadmap `b0be696`). Written
+by `@spec` while specifying 5b, to correct the three wording defects
+`docs/reviews/phase-05a-read-only-imap-seam.md` records as findings. The verifier judged all three
+non-substantive and none is a coder deviation; **no shipped code or test changes because of this
+note**, and nothing here reopens the phase. The reason to fix them in place is that 5b and 5c read
+this spec as their reference for command literals and for how a census is predicted.
+
+1. **The wire line is `EXAMINE "INBOX"`, with the folder name quoted** (finding 1).
+   `IMAPClient.select_folder` calls `self._command_and_check("select", self._normalise_folder(folder),
+   readonly)` (`imapclient.py:840`), and `_normalise_folder` ends in `_quote(folder_name)`
+   (`imapclient.py:1838-1843`), so every folder name reaches stdlib `imaplib` in double quotes. §7.2's
+   bullet and AC7 said `EXAMINE INBOX` unquoted. The shipped test asserts
+   `"EXAMINE" in line and '"INBOX"' in line` (`tests/integration/test_imap_wire.py:124-125`) together
+   with `not any("SELECT " in line for line in lines)` (`:128`), which is **stronger** than the single
+   literal the spec asked for: `SELECT ` cannot occur as a substring of `EXAMINE "INBOX"`. §7.2 and
+   AC7 below now say so. Any later phase asserting IMAP command text must use the quoted form.
+2. **AC11's grep description was imprecise** (finding 2). `grep -n "def [a-z]" src/mailroom/imap.py`
+   matches **13** lines — the six `ImapConnection` protocol stubs and the six `ImapClientConnection`
+   methods and `open_connection` — not "exactly the six public methods plus `__init__`,
+   `open_connection` and the `_`-prefixed helpers": `[a-z]` cannot match `__init__`, `_item`, `_to_utc`
+   or `_quiet` at all. The substantive guarantee is proved by
+   `test_the_seam_exposes_only_read_methods` and `test_the_imapclient_instance_stays_private`, both
+   passing. AC11 below now describes what the command actually returns.
+3. **AC17's 1946 was off by 35, and the method was the problem, not the arithmetic** (finding 3). The
+   real figure is **1981**, `given 60` (`docs/progress.md:490`). Every one of the 35 comes from
+   parametrize-id expansion of the lists this spec itself gives:
+   `test_a_failure_names_only_the_account_and_the_command` collects **3** (one per exception type),
+   `test_no_write_command_exists_on_the_connection` **16** and
+   `test_the_fake_refuses_every_write_command` **16** (one per forbidden name), and
+   `test_an_internal_date_becomes_the_same_instant_in_utc` **4** (one per offset). §7.4's table counted
+   each as 1. No test function is extra. **The rule this establishes, and which 5b's spec follows: a
+   census must itemize every parametrize list with its own id count and derive the total from those,
+   never state a nominal one-per-function number.** AC17 and §7.4 below record the actual.
+
+One further note, for readers coming from 5b: **`peek_headers`'s `reply[uid][headers_key]` lookup
+(`src/mailroom/imap.py:121`) is not inside an `except`**, so a server echoing the field list in a
+different case or order would raise a bare `KeyError` where `examine_inbox` (`:94`) would have raised
+constant-text `ImapError`. That is a real gap in this phase's module, found while specifying 5b and
+fixed there (`docs/specs/phase-05b-yahoo-client.md` §4 and AC8), not by reopening 5a.
+
 ## 1. Goal
 
 `src/mailroom/` has no IMAP code of any kind, and `grep -rn "imap" src/` returns nothing today. Yahoo
@@ -601,7 +643,9 @@ client — `imapclient.IMAPClient("127.0.0.1", port=port, ssl=False, use_uid=Tru
 `peek_headers((1,), ("DATE", "FROM"))`, `peek_raw(1)` and `close()`, and asserts on the captured
 lines:
 
-- one line contains `"EXAMINE INBOX"`;
+- one line contains `"EXAMINE"` **and** `'"INBOX"'` — the folder name is quoted on the wire, because
+  `_normalise_folder` ends in `_quote` (`imapclient.py:1838-1843`); the unquoted `EXAMINE INBOX` this
+  bullet asked for until Revision 2026-12-28 (second) never appears;
 - one line contains `"BODY.PEEK[HEADER.FIELDS (DATE FROM)]"` and one contains `"BODY.PEEK[]"`;
 - **no** line contains `"SELECT "`, `" STORE"`, `" COPY"`, `" MOVE"`, `"EXPUNGE"` or `"APPEND"`;
 - **no** line contains `"BODY["` that is not preceded by `"BODY.PEEK["` — asserted by removing every
@@ -646,6 +690,12 @@ means.
 | **Total** | **25** |
 
 15 + 1 + 9 = **25 new collected tests**. The suite goes 1921 → **1946**.
+
+> **Superseded by Revision 2026-12-28 (second): the actual figures are 17 + 1 + 42 = 60, and
+> 1921 → 1981.** This table counted each parametrize list as a single case. The nine test *functions*
+> in §7.3 and the fifteen in §7.1 are exactly what shipped; the extra 35 cases are id expansions of
+> the name, exception and offset lists named in §7.1 and §7.3. A later phase's census must itemize
+> each parametrize list with its own id count and add those up.
 
 Revision 2026-12-28 moved this from 22 and 1943: §7.1 gained
 `test_the_connection_turns_off_time_normalisation` (a rename does not change the count), and §7.3
@@ -710,7 +760,8 @@ appended as AC23.
    **keys** — no request string containing `BODY[` without `.PEEK`.
 7. **AC7 — `EXAMINE` and `BODY.PEEK` on the wire.**
    `.venv/bin/python -m pytest tests/integration/test_imap_wire.py -q` passes, and that test asserts
-   the literal captured lines per §7.2, including that no line carries `SELECT `, ` STORE`, ` COPY`,
+   the literal captured lines per §7.2 — one line carrying `EXAMINE` and the **quoted** `"INBOX"`
+   (Revision 2026-12-28 (second)) — including that no line carries `SELECT `, ` STORE`, ` COPY`,
    ` MOVE`, `EXPUNGE`, `APPEND`, or a `BODY[` that is not part of `BODY.PEEK[`.
 8. **AC8 — No write command is reachable.**
    `.venv/bin/python -m pytest tests/unit/test_imap_read_only.py -q` passes, and
@@ -735,8 +786,11 @@ appended as AC23.
 11. **AC11 — The seam is six methods and the client is private.**
     `test_the_seam_exposes_only_read_methods` and `test_the_imapclient_instance_stays_private` pass;
     `grep -n "self\._client" src/mailroom/imap.py` shows the attribute is only ever used inside
-    `ImapClientConnection`'s own methods, and `grep -n "def [a-z]" src/mailroom/imap.py` lists exactly
-    the six public methods plus `__init__`, `open_connection` and the `_`-prefixed helpers.
+    `ImapClientConnection`'s own methods, and `grep -n "def [a-z]" src/mailroom/imap.py` lists **13**
+    lines — the six `ImapConnection` protocol stubs, the six `ImapClientConnection` methods and
+    `open_connection` — and **no public method beyond those six**. (Corrected by Revision
+    2026-12-28 (second): the earlier prose claimed nine lines including `__init__` and the
+    `_`-prefixed helpers, which `[a-z]` cannot match.)
 12. **AC12 — The fake is in place and imports nothing from mailroom.** `tests/fakes/yahoo.py` exists;
     `grep -n "mailroom" tests/fakes/yahoo.py` returns nothing;
     `test_the_yahoo_fake_imports_nothing_from_mailroom` passes;
@@ -757,10 +811,14 @@ appended as AC23.
 16. **AC16 — The named tests exist.**
     `.venv/bin/python -m pytest tests/integration/test_imap.py tests/integration/test_imap_wire.py tests/unit/test_imap_read_only.py --collect-only -q`
     lists every test name in §7.1, §7.2 and §7.3, one for one, with no extra test function.
-17. **AC17 — The census.** A full `.venv/bin/python -m pytest` collects and passes **1946**, from
-    1921 before the phase, **25** given, itemized in §7.4. The `docs/progress.md` line reads
-    `- Tests: 1921 -> 1946 (given 25)`. If the observed total differs, the coder reports the actual
-    number and which parametrize expansion explains it, and does not edit the line to agree.
+17. **AC17 — The census. Settled at 1981, not the 1946 this criterion predicted** (Revision
+    2026-12-28 (second)). A full `.venv/bin/python -m pytest` collects and passes **1981**, from 1921
+    before the phase, **60** given: 17 in `tests/integration/test_imap.py`, 1 in
+    `tests/integration/test_imap_wire.py` and 42 in `tests/unit/test_imap_read_only.py`. The
+    `docs/progress.md` line reads `- Tests: 1921 -> 1981 (given 60)`. The 25 in §7.4 counted each
+    parametrize list as one case; the 35-case difference is entirely id expansion of the lists §7.1
+    and §7.3 name, itemized in the revision note above, and no test function is extra. The reporting
+    rule stood and worked: the coder reported the actual number rather than editing the line.
 18. **AC18 — The report checker is unchanged, not clean.** The coder runs
     `.venv/bin/python scripts/check_reports.py` **before touching anything**, records the count it
     prints, and runs it again at the end: the count is **the same**, and none of the reported lines
@@ -836,9 +894,10 @@ appended as AC23.
   `imaplib` and localises times** on the instance it builds, so `open_connection` now undoes two of
   its defaults as well as configuring it. A library that changes global-ish state in its constructor
   is worth remembering when 5b reviews any further `IMAPClient` feature.
-- **1946 is a prediction.** It is 1921 plus §7.4's 25, and four of those tests are parametrized, so
-  the real collected count depends on how many ids the coder writes for each. AC17 tells the coder to
-  report rather than adjust.
+- **1946 was a prediction, and it was wrong by 35 — the actual is 1981.** This bullet's warning was
+  right about the cause (four parametrized tests) and the mechanism worked: the coder reported
+  instead of adjusting. Revision 2026-12-28 (second) records the real figures and the rule it
+  establishes for later censuses.
 - **For 5c, from this phase's reading, not a 5a task:** IMAP's `SEARCH SINCE` takes a **date, not an
   instant** (`format_criteria_date`, `datetime_util.py:67-70`), and **the server applies it in the
   server's own timezone**, which is not the owner's and not UTC. So `search_since(day)` returns a

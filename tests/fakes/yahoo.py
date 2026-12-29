@@ -34,6 +34,11 @@ class FakeImap:
         self.internal_dates: dict[int, datetime] = {}
         self.commands: list[str] = []
         self.closed = False
+        self.error: Exception | None = None
+
+    def _maybe_fail(self) -> None:
+        if self.error is not None:
+            raise self.error
 
     def add_message(self, uid: int, raw: bytes, *, internal_date: datetime) -> None:
         if internal_date.tzinfo is None:
@@ -45,6 +50,7 @@ class FakeImap:
         self.uid_validity = value
 
     def examine_inbox(self) -> FakeInboxState:
+        self._maybe_fail()
         self.commands.append("EXAMINE INBOX")
         return FakeInboxState(
             uid_validity=self.uid_validity,
@@ -53,14 +59,17 @@ class FakeImap:
         )
 
     def search_since(self, day: date) -> tuple[int, ...]:
+        self._maybe_fail()
         self.commands.append(f"UID SEARCH SINCE {day.strftime('%d-%b-%Y')}")
         return tuple(sorted(uid for uid, when in self.internal_dates.items() if when.date() >= day))
 
     def search_above(self, uid: int) -> tuple[int, ...]:
+        self._maybe_fail()
         self.commands.append(f"UID SEARCH UID {uid + 1}:*")
         return tuple(sorted(found for found in self.messages if found > uid))
 
     def peek_headers(self, uids: Sequence[int], fields: Sequence[str]) -> tuple[FakeHeaders, ...]:
+        self._maybe_fail()
         item = f"BODY.PEEK[HEADER.FIELDS ({' '.join(fields)})]"
         assert ".PEEK[" in item
         self.commands.append(f"UID FETCH {','.join(str(uid) for uid in uids)} {item} INTERNALDATE")
@@ -77,12 +86,14 @@ class FakeImap:
         return tuple(results)
 
     def peek_raw(self, uid: int) -> bytes | None:
+        self._maybe_fail()
         item = "BODY.PEEK[]"
         assert ".PEEK[" in item
         self.commands.append(f"UID FETCH {uid} {item}")
         return self.messages.get(uid)
 
     def close(self) -> None:
+        self._maybe_fail()
         self.commands.append("LOGOUT")
         self.closed = True
 

@@ -115,15 +115,18 @@ class ImapClientConnection:
             reply = self._client.fetch(list(uids), [item, "INTERNALDATE"])
         except _FAILURES:
             raise ImapError(f"{COMMAND_FAILED}: {self._account}: headers") from None
-        return tuple(
-            PeekedHeaders(
-                uid=uid,
-                headers=reply[uid][headers_key],
-                internal_date=_to_utc(reply[uid][b"INTERNALDATE"], self._account),
+        try:
+            return tuple(
+                PeekedHeaders(
+                    uid=uid,
+                    headers=reply[uid][headers_key],
+                    internal_date=_to_utc(reply[uid][b"INTERNALDATE"], self._account),
+                )
+                for uid in uids
+                if uid in reply
             )
-            for uid in uids
-            if uid in reply
-        )
+        except KeyError:
+            raise ImapError(f"{COMMAND_FAILED}: {self._account}: headers") from None
 
     def peek_raw(self, uid: int) -> bytes | None:
         try:

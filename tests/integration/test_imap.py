@@ -162,6 +162,19 @@ def test_a_uid_the_reply_skips_is_left_out() -> None:
     assert result == (imap.PeekedHeaders(uid=7, headers=b"Date: x\r\n", internal_date=when),)
 
 
+def test_a_header_reply_with_an_unexpected_key_is_refused() -> None:
+    recorder = _Recorder()
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    recorder.replies["fetch"] = {
+        7: {b"BODY[HEADER.FIELDS (OTHER)]": b"Date: x\r\n", b"INTERNALDATE": when},
+    }
+    conn = _conn(recorder)
+    with pytest.raises(imap.ImapError) as excinfo:
+        conn.peek_headers((7,), ("DATE",))
+    assert str(excinfo.value) == "imap command failed: personal: headers"
+    assert excinfo.value.__cause__ is None
+
+
 def test_the_connection_turns_off_time_normalisation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(imapclient, "IMAPClient", _Recorder)
     conn = imap.open_connection("personal", "imap.example.test", "someone@example.test", "pw")

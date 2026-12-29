@@ -67,6 +67,8 @@ A bug here lets the service leak a secret or email text, act without approval, o
 - `imap.py` (the read-only IMAP seam: EXAMINE not SELECT, BODY.PEEK not BODY, no write command
   reachable, the library's body-logging channel silenced, and errors that echo no server text;
   Phase 5a)
+- `yahoo.py` (the Yahoo mailbox: the app password read by name and never echoed, the inbox as the
+  only folder opened, and every mailbox failure as constant text; Phase 5b)
 
 ## Commands
 

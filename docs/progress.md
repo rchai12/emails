@@ -500,3 +500,16 @@ One entry per phase, written by the coder, in the form `docs/phase-conventions.m
 - Follow-ups:
   - `.venv/bin/python scripts/check_reports.py` printed `10 problems.` before this phase and `10 problems.` after (unchanged), and none of the ten reported lines falls inside this Phase 5a entry, per AC18.
 
+## Phase 5b: the Yahoo client (2026-12-28)
+- Tests: 1981 -> 2017 (given 36)
+- New public names: mailroom.yahoo.HOST, FIELDS, ACCOUNT_MESSAGE, SIGN_IN_NEEDED, UNAVAILABLE, YahooError, YahooAuthError, YahooUnavailable, YahooHeaders, read_headers, YahooClient, open_yahoo
+- Changed files: 10
+- Deviations:
+  - D13's `imap.py` `peek_headers` fix is exactly §4's two-line wrap: the existing `return tuple(...)` is wrapped in `try`/`except KeyError: raise ImapError(...) from None`, with `fetch`'s own `except _FAILURES` untouched; `tests/integration/test_imap.py` gained exactly one function, `test_a_header_reply_with_an_unexpected_key_is_refused`, placed after `test_a_uid_the_reply_skips_is_left_out`, per AC8.
+  - `tests/fakes/yahoo.py` gained exactly the `error` attribute and `_maybe_fail()` private method from §5, called first in each of the six read methods; the fake still imports nothing from `mailroom`, per AC9. One pre-existing line in the fake's module docstring (`"...No mailroom import."`, written at 5a, unmodified here) contains the literal substring `mailroom`, so AC9's `grep -n "mailroom" tests/fakes/yahoo.py` does not return nothing as its prose states — the file's **added** lines (the `error` attribute and `_maybe_fail`) contain no `mailroom` reference, which is what the check intends; this is a pre-existing 5a docstring wording the coder did not touch, not a 5b defect, reported per the scope rule rather than edited.
+  - AC1's `dir(y)` listing additionally includes `ACCOUNT_PATTERN` as a bare name: §5's interface explicitly requires `from mailroom.record import ACCOUNT_PATTERN` ("not restated"), so this is one of "the imported names it needs," not an extra mailroom-defined surface; `record.ACCOUNT_PATTERN` is unchanged.
+  - AC13's census: the full suite collects and passes exactly the predicted **2017** (1981 + **36** given), matching §7.4's itemized breakdown exactly: `tests/integration/test_yahoo.py` 22 (17 functions; `test_a_missing_secret_asks_for_a_sign_in` 2, `test_a_bad_account_name_is_refused` 2, `test_a_seam_failure_becomes_a_yahoo_error` 4), `tests/unit/test_yahoo_headers.py` 13 (8 functions; `test_references_are_split_into_ids` 4, `test_a_missing_header_reads_as_empty` 3), `tests/integration/test_imap.py` +1. No adjustment was needed.
+  - The `account` property (§5) had no caller among the other named tests, so `test_the_inbox_is_the_only_folder_the_client_opens` gained one extra assertion (`client.account == "personal"`) to reach 100% branch/line coverage of `yahoo.py` without adding a test function, keeping §7.1's named-function list exactly as specified.
+- Follow-ups:
+  - `.venv/bin/python scripts/check_reports.py` printed `11 problems.` before this phase (one more than 5a's PASS count of 10, from the verifier's own 5a review file landing after 5a's commit, exactly as AC16 anticipated) and `11 problems.` after (unchanged), and none of the eleven reported lines falls inside this Phase 5b entry, per AC16.
+

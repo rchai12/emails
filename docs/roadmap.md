@@ -59,7 +59,7 @@ Build one stage at a time, and move on only when its test passes. Stage N is Pha
    Sub-phases (later ones are planned when each is specified):
    - **5a** the read-only IMAP seam: six read methods over `IMAPClient`, write commands unreachable, `EXAMINE` and `BODY.PEEK` proved on the wire, against a fake IMAP mailbox. Done.
    - **5b** the Yahoo client: the app password from the Keychain, inbox only, `UIDVALIDITY`, UID search windows and the header and body reads. Done.
-   - **5c** Yahoo sync: the `UIDVALIDITY`-and-last-UID bookmark, the `Message-ID` provider id and its fallback, the thread id from `References`, first run (3 days) and catch-up when `UIDVALIDITY` changes. Planned.
+   - **5c** Yahoo sync: the `UIDVALIDITY`-and-last-UID bookmark, the `Message-ID` provider id and its fallback, the thread id from `References`, first run (3 days) and catch-up when `UIDVALIDITY` changes. Implemented.
    - **5d** `mailroom yahoo-login`: the app password verified once and stored in the Keychain, with no OAuth. Planned.
    - **5e** Yahoo in the service: settings, provider registration, each round, alerts and the card footer. Planned.
    - **5f** stage 5's test: identical verdicts from all three providers, a poll that leaves every message unread, and a `UIDVALIDITY` change that creates no duplicates. Planned.

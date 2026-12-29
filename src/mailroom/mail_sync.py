@@ -17,7 +17,7 @@ CATCH_UP_OVERLAP = timedelta(hours=1)
 @dataclass(frozen=True)
 class SyncResult:
     account: str
-    kind: Literal["first", "history", "delta", "catch_up"]
+    kind: Literal["first", "history", "delta", "uid", "catch_up"]
     stored: tuple[str, ...]
     offline_since: datetime | None
     gap: bool
@@ -40,7 +40,7 @@ class Fetched:
 class Source(Protocol):
     provider: str
     account: str
-    resumed: Literal["history", "delta"]
+    resumed: Literal["history", "delta", "uid"]
 
     def begin(self) -> None: ...
 

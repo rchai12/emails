@@ -69,6 +69,9 @@ A bug here lets the service leak a secret or email text, act without approval, o
   Phase 5a)
 - `yahoo.py` (the Yahoo mailbox: the app password read by name and never echoed, the inbox as the
   only folder opened, and every mailbox failure as constant text; Phase 5b)
+- `yahoo_sync.py` (what reaches the database from Yahoo: the id that survives a UIDVALIDITY change,
+  the thread from References, inbox only, once each, and the bookmark saved only after a completed
+  round; Phase 5c)
 
 ## Commands
 

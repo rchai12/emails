@@ -2,7 +2,8 @@
 description: Fast read-only codebase explorer for spec. Returns a compressed brief under 400 words
 mode: subagent
 hidden: true
-model: claude-agent/haiku#low
+model: cursor/grok-4.6#low
+# Fallback: claude-agent/haiku#low (applied by spec)
 permissions:
   - action: "*"
     resource: "*"

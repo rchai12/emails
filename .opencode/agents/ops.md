@@ -1,7 +1,8 @@
 ---
 description: Git and CI/CD operator. Status, diffs, semantic commits, push, and CI log inspection
 mode: subagent
-model: claude-agent/haiku#low
+model: cursor/grok-4.6#low
+# Fallback: claude-agent/haiku#low (applied by the orchestrator)
 permissions:
   - action: "*"
     resource: "*"

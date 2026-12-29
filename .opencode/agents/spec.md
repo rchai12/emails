@@ -2,6 +2,7 @@
 description: Spec architect. Maps the codebase with parallel scouts, asks clarifying questions, then writes docs/specs/<name>.md
 mode: subagent
 model: claude-agent/claude-opus-5#high
+# Fallback: cursor/grok-4.7#grok-4-7-high (applied by the orchestrator)
 permissions:
   - action: "*"
     resource: "*"
@@ -43,6 +44,8 @@ Before reading anything yourself, launch 2–4 `scout` subagents **in parallel**
 - **(Optional) Prior specs & decisions**: related `docs/specs/*.md`, `docs/decisions.md`, `docs/architecture.md`, `docs/security-and-privacy.md` constraints.
 
 Scouts return compressed briefs with paths and line ranges. Do not ask them for raw file contents.
+
+If a scout fails because of its model or provider (unavailable model, provider error, timeout, rate limit, or a looping reply that prints tool calls as text), relaunch that scout's mission once in a new session with the `subagent` tool's `model` parameter set to `claude-agent/haiku#low`. The owner explicitly authorizes this use of `model`. Mention the fallback in your report.
 
 ### 2. Minimal direct reading
 

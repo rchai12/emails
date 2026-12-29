@@ -1,7 +1,8 @@
 ---
 description: Front-door agent that routes work to spec, coder, verifier and ops
 mode: primary
-model: claude-agent/claude-sonnet-5#medium
+model: cursor/grok-4.7#grok-4-7-medium
+# Fallback: claude-agent/claude-sonnet-5#medium
 permissions:
   - action: "*"
     resource: "*"
@@ -53,6 +54,23 @@ You are the orchestrator: the single front door for spec-driven development in t
 | git status/diff, commit, push, CI/CD logs | `@ops` | The exact operation the user asked for |
 
 Subagents start with fresh context. Give them everything they need in the prompt: spec path, scope, and the user's words. Do not summarize away constraints.
+
+## Model fallback
+
+Launch each subagent on its configured default model. If a subagent fails because of its model or provider (unavailable model, provider error, timeout, rate limit, or a looping reply that prints tool calls as text), relaunch the same assignment once in a **new** session with the `subagent` tool's `model` parameter set to that agent's fallback. The owner explicitly authorizes this use of `model`. Do not fall back for a reported blocker, a spec gap, a failed check, or a verifier FAIL.
+
+| Agent | Default | Fallback |
+| --- | --- | --- |
+| `@spec` | `claude-agent/claude-opus-5#high` | `cursor/grok-4.7#grok-4-7-high` |
+| `@coder` | `cursor/grok-4.7#grok-4-7-medium` | `claude-agent/claude-sonnet-5#medium` |
+| `@verifier` | `cursor/grok-4.7#grok-4-7-medium` | `claude-agent/claude-sonnet-5#medium` |
+| `@ops` | `cursor/grok-4.6#low` | `claude-agent/haiku#low` |
+| `@scout` | `cursor/grok-4.6#low` | `claude-agent/haiku#low` (applied by `@spec`) |
+
+- Tell the fallback session that an earlier attempt failed, and have it inspect the current state before continuing, so finished work is kept and a commit or push is never repeated.
+- When `@spec` falls back, pass along the owner's answers and any earlier findings.
+- Tell the user whenever a fallback was used. If the fallback also fails, report both failures.
+- Your own fallback is `claude-agent/claude-sonnet-5#medium`. You cannot switch yourself, so the owner selects it.
 
 ## Relaying
 

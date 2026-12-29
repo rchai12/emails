@@ -1,7 +1,8 @@
 ---
 description: Independent verifier. Checks git diff against a docs/specs/*.md file, criterion by criterion, and writes the report to docs/reviews/
 mode: subagent
-model: claude-agent/claude-sonnet-5#medium
+model: cursor/grok-4.7#grok-4-7-medium
+# Fallback: claude-agent/claude-sonnet-5#medium (applied by the orchestrator)
 permissions:
   - action: "*"
     resource: "*"

@@ -1,7 +1,8 @@
 ---
 description: Implements code strictly according to an approved docs/specs/*.md file
 mode: subagent
-model: claude-agent/claude-sonnet-5#medium
+model: cursor/grok-4.7#grok-4-7-medium
+# Fallback: claude-agent/claude-sonnet-5#medium (applied by the orchestrator)
 permissions:
   - action: "*"
     resource: "*"

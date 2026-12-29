@@ -21,6 +21,27 @@ needs **no network and no install**: `IMAPClient==4.3.0` is already in `.venv` f
   whole message. Neither is logged, cleaned, truncated or put in an error. Every error message is
   constant text plus the account name and one of mailroom's own labels.
 
+## Revision 2026-12-29
+
+**Wording only. Phase 5b stays `Done`** (verified PASS, commit `f7b16e8`; roadmap `bd89c4c`). Written
+by `@spec` while specifying 5c, to correct the two defects
+`docs/reviews/phase-05b-yahoo-client.md` records as findings. Both are greps in §8 whose literal
+pattern cannot do what the prose claimed; the verifier judged both non-substantive and neither is a
+coder failure. **No shipped code or test changes because of this note.**
+
+1. **AC8's "two occurrences of `except KeyError`" was wrong; there is one** (finding 1).
+   `examine_inbox` catches `(*_FAILURES, KeyError)` as a **tuple** (`src/mailroom/imap.py:94`), not as
+   a bare `except KeyError`, so after 5b's fix `grep -n "except KeyError" src/mailroom/imap.py`
+   matches exactly **one** line — `peek_headers`'s new one. AC8 below says so.
+2. **AC9's `grep -n "mailroom" tests/fakes/yahoo.py` can never return nothing** (finding 2). That
+   file's own 5a module docstring reads "No mailroom import." (`tests/fakes/yahoo.py:1`), so the word
+   is present by design. The check that means what AC9 intended is a grep for an **import** of
+   mailroom. AC9 below uses that instead.
+
+The lesson is the one 5a's second revision already recorded in a different form: **a grep criterion
+must be checked against the current file before it is written into a spec.** 5c's §8 states that
+explicitly and every grep in it was run against the tree first.
+
 ## 1. Goal
 
 After 5a there is a read-only IMAP session but nothing that knows it is Yahoo's. `src/mailroom/imap.py`
@@ -471,12 +492,16 @@ step**: `IMAPClient==4.3.0` is already present from 5a, and `pyproject.toml` mus
    `test_a_header_reply_with_an_unexpected_key_is_refused` passes;
    `git diff -U0 -- src/mailroom/imap.py | grep "^-"` shows **only** the lines of the old
    `return tuple(...)` block, with no constant, signature or other method removed; and
-   `grep -n "except KeyError" src/mailroom/imap.py` shows two occurrences — `examine_inbox`'s
-   existing one and `peek_headers`'s new one. `git diff -U0 -- tests/integration/test_imap.py | grep "^-"`
-   returns only the file header: nothing existing was edited.
+   `grep -n "except KeyError" src/mailroom/imap.py` shows **one** occurrence, `peek_headers`'s new
+   one — `examine_inbox` catches `(*_FAILURES, KeyError)` as a tuple (`:94`), which this pattern does
+   not match (corrected by Revision 2026-12-29).
+   `git diff -U0 -- tests/integration/test_imap.py | grep "^-"` returns only the file header:
+   nothing existing was edited.
 9. **AC9 — The fake gained exactly one capability.**
    `git diff -U0 -- tests/fakes/yahoo.py | grep "^-"` returns only the file header;
-   `grep -n "mailroom" tests/fakes/yahoo.py` returns nothing;
+   `grep -nE "^(import|from) mailroom|import mailroom" tests/fakes/yahoo.py` returns nothing — a
+   plain `grep -n "mailroom"` cannot, because that file's own 5a docstring reads "No mailroom
+   import." (`:1`) (corrected by Revision 2026-12-29);
    `grep -n "_maybe_fail" tests/fakes/yahoo.py` shows one definition and six call sites, one at the
    top of each read method; and `tests/unit/test_imap_read_only.py`'s
    `test_the_yahoo_fake_imports_nothing_from_mailroom` and
